@@ -624,7 +624,7 @@ if (sessionStorage.getItem("worklog-tab")) {
   sessionStorage.removeItem("worklog-tab");
 }
 
-// 案: 書きかけを端末に残す（更新ボタンやアプリの再起動で消えないように）
+// 書きかけを端末に残す（更新ボタンやアプリの再起動で消えないように）
 [["postText", "postBtn"], ["ideaText", "ideaBtn"], ["ideaTags", "ideaBtn"]].forEach(function (pair) {
   var field = document.getElementById(pair[0]), key = "worklog-draft-" + pair[0];
   field.value = localStorage.getItem(key) || "";
