@@ -98,8 +98,6 @@
   <button id="backupBtn">バックアップ保存</button>
   <button id="restoreBtn">バックアップから戻す</button>
   <button id="syncBtn">同期の設定</button>
-  <button id="thumbBtn">サムネ読み込み</button>
-  <input type="file" id="thumbFile" accept=".json,application/json" class="hidden">
   <span id="syncState" style="font-size:12px;color:#555;align-self:center"></span>
   <input type="file" id="restoreFile" accept=".json,application/json" class="hidden">
 </footer>
@@ -350,6 +348,7 @@ function loadTasks() {
     .then(function (r) {
       if (!r.ok || !r.tasks) return;
       localStorage.setItem(TASKS, JSON.stringify(r.tasks));
+      loadThumbs(c, r.thumbsAt);
       // 入力中は描き直さない
       if (!document.activeElement || !document.activeElement.closest("#claudeBox")) renderClaude();
     })
@@ -406,28 +405,32 @@ function thumbButtons(id) {
   file.addEventListener("change", function () {
     if (!file.files[0]) return;
     var url = URL.createObjectURL(file.files[0]);
-    shrink(url, 480, function (data) { URL.revokeObjectURL(url); setThumb(id, { img: data, mosaic: v.mosaic }); });
+    shrink(url, 480, function (data) { URL.revokeObjectURL(url); setThumb(id, { img: data, mosaic: v.mosaic, custom: true }); });
   });
   var mosaic = el("button", v.mosaic ? "active" : null, "モザイク");
-  mosaic.addEventListener("click", function () { mosaic.blur(); setThumb(id, { img: v.img, mosaic: !v.mosaic }); });
+  mosaic.addEventListener("click", function () { mosaic.blur(); setThumb(id, { img: v.img, mosaic: !v.mosaic, custom: v.custom }); });
   ops.appendChild(pick); ops.appendChild(mosaic); ops.appendChild(file);
   return ops;
 }
-// サムネをまとめたファイル（このPCで作る）を取り込む
-function importThumbs(text) {
-  var added = 0, all = thumbs();
-  try {
-    var f = JSON.parse(text);
-    if (f.app !== "worklog-thumbs") throw new Error();
-    Object.keys(f.thumbs).forEach(function (id) {
-      if (String(f.thumbs[id]).indexOf("data:image/") !== 0) return;
-      all[id] = { img: f.thumbs[id], mosaic: (all[id] || {}).mosaic };
-      added++;
-    });
-    localStorage.setItem(THUMBS, JSON.stringify(all));
-  } catch (e) { alert("サムネのファイルを読み込めませんでした。"); return; }
-  renderClaude();
-  alert("サムネを" + added + "件読み込みました。");
+// PCから届いたサムネを取り込む。自分で選んだ画像とモザイクの設定は残す
+var THUMBS_AT = "worklog-thumbs-at";
+function loadThumbs(c, at) {
+  if (!at || at === localStorage.getItem(THUMBS_AT)) return;
+  fetch(c.url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ key: c.key, action: "thumbs" }) })
+    .then(function (res) { return res.json(); })
+    .then(function (r) {
+      if (!r.ok || !r.thumbs) return;
+      var all = thumbs();
+      Object.keys(r.thumbs).forEach(function (id) {
+        var old = all[id] || {};
+        if (old.custom || String(r.thumbs[id]).indexOf("data:image/") !== 0) return;
+        all[id] = { img: r.thumbs[id], mosaic: old.mosaic };
+      });
+      localStorage.setItem(THUMBS, JSON.stringify(all));
+      localStorage.setItem(THUMBS_AT, at);
+      renderClaude();
+    })
+    .catch(function () {});
 }
 
 var CLOSED = "worklog-closed"; // 折りたたんだ分類
@@ -544,16 +547,6 @@ function renderClaude() {
   });
 }
 
-var thumbFile = document.getElementById("thumbFile");
-document.getElementById("thumbBtn").addEventListener("click", function () { thumbFile.click(); });
-thumbFile.addEventListener("change", function () {
-  var f = thumbFile.files[0];
-  if (!f) return;
-  var reader = new FileReader();
-  reader.onload = function () { importThumbs(reader.result); thumbFile.value = ""; };
-  reader.readAsText(f);
-});
-
 // ---- Googleドライブへの同期。送り先と合言葉はこの端末にだけ保存する ----
 var SYNC = "worklog-sync";
 var syncTimer = null, sending = false;
@@ -631,6 +624,14 @@ if (sessionStorage.getItem("worklog-tab")) {
   sessionStorage.removeItem("worklog-tab");
 }
 
+// 案: 書きかけを端末に残す（更新ボタンやアプリの再起動で消えないように）
+[["postText", "postBtn"], ["ideaText", "ideaBtn"], ["ideaTags", "ideaBtn"]].forEach(function (pair) {
+  var field = document.getElementById(pair[0]), key = "worklog-draft-" + pair[0];
+  field.value = localStorage.getItem(key) || "";
+  field.addEventListener("input", function () { localStorage.setItem(key, field.value); });
+  // 追加できると欄が空になるので、そのときは下書きも空になる
+  document.getElementById(pair[1]).addEventListener("click", function () { localStorage.setItem(key, field.value); });
+});
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("sw.js");
 }
