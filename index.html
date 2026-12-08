@@ -32,6 +32,9 @@
   .hidden { display: none; }
   h2 { font-size: 16px; margin: 0 0 4px; }
   #claudeBox { margin-bottom: 24px; }
+  h3 { font-size: 15px; margin: 20px 0 0; border-bottom: 2px solid #000; padding-bottom: 4px; }
+  .thumb { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; margin-bottom: 8px; background: #eee; border: 1px solid #000; }
+  div.thumb { display: flex; align-items: center; justify-content: center; font-size: 20px; color: #555; aspect-ratio: 16 / 5; }
   input[type="range"] { width: 100%; accent-color: #000; }
   .meta { font-size: 13px; color: #555; margin-top: 4px; }
   .reply { margin-top: 6px; font-size: 14px; white-space: pre-wrap; border-left: 3px solid #000; padding-left: 8px; }
@@ -333,6 +336,61 @@ function loadTasks() {
     })
     .catch(function () {});
 }
+// 分類は id の先頭（video-booth なら video）
+var CATEGORIES = { video: "動画", bpl: "BPL", research: "調査", app: "アプリ", other: "その他" };
+function category(id) {
+  var k = id.split("-")[0];
+  return CATEGORIES.hasOwnProperty(k) ? k : "other";
+}
+// サムネはこの端末にだけ保存する（シートへの同期とバックアップには含めない）
+var THUMBS = "worklog-thumbs";
+function thumbs() {
+  try { return JSON.parse(localStorage.getItem(THUMBS)) || {}; } catch (e) { return {}; }
+}
+function setThumb(id, value) {
+  var all = thumbs();
+  all[id] = value;
+  try { localStorage.setItem(THUMBS, JSON.stringify(all)); }
+  catch (e) { alert("保存できる容量を超えたため、画像を保存できませんでした。"); }
+  renderClaude();
+}
+function shrink(src, width, done) {
+  var img = new Image();
+  img.onload = function () {
+    var cv = document.createElement("canvas");
+    cv.width = width; cv.height = Math.max(1, Math.round(width * img.height / img.width));
+    cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+    done(cv.toDataURL("image/jpeg", 0.8));
+  };
+  img.onerror = function () { alert("画像を読み込めませんでした。"); };
+  img.src = src;
+}
+function addThumb(item, id, label) {
+  var v = thumbs()[id] || {}, view;
+  if (v.img) {
+    view = document.createElement("img");
+    view.alt = "サムネ";
+    if (v.mosaic) {
+      view.style.imageRendering = "pixelated";
+      shrink(v.img, 16, function (small) { view.src = small; });
+    } else view.src = v.img;
+  } else view = el("div", null, v.mosaic ? "■■■" : label);
+  view.className = "thumb";
+  item.appendChild(view);
+  var ops = el("div", "ops"), pick = el("button", null, v.img ? "画像を変える" : "画像を選ぶ");
+  var file = document.createElement("input");
+  file.type = "file"; file.accept = "image/*"; file.className = "hidden";
+  pick.addEventListener("click", function () { file.click(); });
+  file.addEventListener("change", function () {
+    if (!file.files[0]) return;
+    var url = URL.createObjectURL(file.files[0]);
+    shrink(url, 480, function (data) { URL.revokeObjectURL(url); setThumb(id, { img: data, mosaic: v.mosaic }); });
+  });
+  var mosaic = el("button", v.mosaic ? "active" : null, "モザイク");
+  mosaic.addEventListener("click", function () { setThumb(id, { img: v.img, mosaic: !v.mosaic }); });
+  ops.appendChild(pick); ops.appendChild(mosaic); ops.appendChild(file);
+  item.appendChild(ops);
+}
 function renderClaude() {
   var box = document.getElementById("claudeBox"), tasks = cachedTasks(), c = claudeData();
   box.innerHTML = "";
@@ -340,8 +398,14 @@ function renderClaude() {
   box.appendChild(el("h2", null, "Claudeのタスク"));
   box.appendChild(el("div", "meta", "更新 " + tasks[0][5]));
   function pri(t) { return c.priority[t[0]] || 3; }
-  tasks.slice().sort(function (a, b) { return pri(b) - pri(a); }).forEach(function (t) {
+  var order = Object.keys(CATEGORIES), shown = "";
+  tasks.slice().sort(function (a, b) {
+    return order.indexOf(category(a[0])) - order.indexOf(category(b[0])) || pri(b) - pri(a);
+  }).forEach(function (t) {
     var id = t[0], item = el("div", "item"), stage = Math.max(0, Math.min(5, +t[2] || 0));
+    var cat = category(id);
+    if (cat !== shown) { shown = cat; box.appendChild(el("h3", null, CATEGORIES[cat])); }
+    addThumb(item, id, CATEGORIES[cat]);
     item.appendChild(el("div", "text", t[1]));
     item.appendChild(el("div", "meta", "進み " + "■■■■■".slice(0, stage) + "□□□□□".slice(0, 5 - stage) + "　" + Math.round(+t[4] / 10000).toLocaleString() + "万トークン"));
     item.appendChild(el("div", "next", t[3]));
