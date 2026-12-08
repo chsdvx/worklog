@@ -33,8 +33,20 @@
   h2 { font-size: 16px; margin: 0 0 4px; }
   #claudeBox { margin-bottom: 24px; }
   h3 { font-size: 15px; margin: 20px 0 0; border-bottom: 2px solid #000; padding-bottom: 4px; }
-  .thumb { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; margin-bottom: 8px; background: #eee; border: 1px solid #000; }
-  div.thumb { display: flex; align-items: center; justify-content: center; font-size: 20px; color: #555; aspect-ratio: 16 / 5; }
+  #claudeBox .item { padding: 8px; margin-top: 8px; }
+  .task { display: flex; gap: 8px; align-items: flex-start; }
+  .side { width: 112px; flex: none; }
+  .info { flex: 1; min-width: 0; }
+  .info .text { font-size: 14px; font-weight: bold; margin: 0; }
+  .info .meta, .info .next { font-size: 12px; margin-top: 2px; }
+  .thumb { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: #eee; border: 1px solid #000; }
+  div.thumb { display: flex; align-items: center; justify-content: center; color: #555; }
+  .side .ops { margin-top: 4px; gap: 4px; flex-wrap: nowrap; }
+  .side button { flex: 1; padding: 4px 0; font-size: 11px; }
+  .pri { display: flex; gap: 8px; align-items: center; margin-top: 4px; }
+  .pri .meta { flex: none; margin: 0; }
+  .pri input { flex: 1; min-width: 0; margin: 0; }
+  .pri button { flex: none; padding: 4px 10px; font-size: 12px; }
   input[type="range"] { width: 100%; accent-color: #000; }
   .meta { font-size: 13px; color: #555; margin-top: 4px; }
   .reply { margin-top: 6px; font-size: 14px; white-space: pre-wrap; border-left: 3px solid #000; padding-left: 8px; }
@@ -377,7 +389,7 @@ function addThumb(item, id, label) {
   } else view = el("div", null, v.mosaic ? "■■■" : label);
   view.className = "thumb";
   item.appendChild(view);
-  var ops = el("div", "ops"), pick = el("button", null, v.img ? "画像を変える" : "画像を選ぶ");
+  var ops = el("div", "ops"), pick = el("button", null, "画像");
   var file = document.createElement("input");
   file.type = "file"; file.accept = "image/*"; file.className = "hidden";
   pick.addEventListener("click", function () { file.click(); });
@@ -386,11 +398,12 @@ function addThumb(item, id, label) {
     var url = URL.createObjectURL(file.files[0]);
     shrink(url, 480, function (data) { URL.revokeObjectURL(url); setThumb(id, { img: data, mosaic: v.mosaic }); });
   });
-  var mosaic = el("button", v.mosaic ? "active" : null, "モザイク");
+  var mosaic = el("button", v.mosaic ? "active" : null, "隠す");
   mosaic.addEventListener("click", function () { setThumb(id, { img: v.img, mosaic: !v.mosaic }); });
   ops.appendChild(pick); ops.appendChild(mosaic); ops.appendChild(file);
   item.appendChild(ops);
 }
+var opened = {}; // 返信欄を開いているタスク
 function renderClaude() {
   var box = document.getElementById("claudeBox"), tasks = cachedTasks(), c = claudeData();
   box.innerHTML = "";
@@ -405,39 +418,50 @@ function renderClaude() {
     var id = t[0], item = el("div", "item"), stage = Math.max(0, Math.min(5, +t[2] || 0));
     var cat = category(id);
     if (cat !== shown) { shown = cat; box.appendChild(el("h3", null, CATEGORIES[cat])); }
-    addThumb(item, id, CATEGORIES[cat]);
-    item.appendChild(el("div", "text", t[1]));
-    item.appendChild(el("div", "meta", "進み " + "■■■■■".slice(0, stage) + "□□□□□".slice(0, 5 - stage) + "　" + Math.round(+t[4] / 10000).toLocaleString() + "万トークン"));
-    item.appendChild(el("div", "next", t[3]));
-    var label = el("div", "meta", "優先度 " + pri(t));
+
+    var task = el("div", "task"), side = el("div", "side"), info = el("div", "info");
+    addThumb(side, id, CATEGORIES[cat]);
+    info.appendChild(el("div", "text", t[1]));
+    info.appendChild(el("div", "meta", "■■■■■".slice(0, stage) + "□□□□□".slice(0, 5 - stage) + "　" + Math.round(+t[4] / 10000).toLocaleString() + "万トークン"));
+    info.appendChild(el("div", "next", t[3]));
+    task.appendChild(side); task.appendChild(info);
+    item.appendChild(task);
+
+    var mine = c.replies.filter(function (r) { return r.task === id; });
+    var bar = el("div", "pri"), label = el("div", "meta", "優先度 " + pri(t));
     var range = document.createElement("input");
     range.type = "range"; range.min = 1; range.max = 5; range.step = 1; range.value = pri(t);
     range.addEventListener("input", function () { label.textContent = "優先度 " + range.value; });
     range.addEventListener("change", function () { c.priority[id] = +range.value; save(); range.blur(); renderClaude(); });
-    item.appendChild(label);
-    item.appendChild(range);
-    c.replies.filter(function (r) { return r.task === id; }).forEach(function (r) {
-      var line = el("div", "reply", fmt(r.ts).slice(5) + "　" + r.text);
-      var del = el("button", null, "削除");
-      del.addEventListener("click", function () {
-        if (!confirm("この返信を削除しますか？")) return;
-        c.replies = c.replies.filter(function (x) { return x.id !== r.id; });
-        save(); renderClaude();
+    var toggle = el("button", opened[id] ? "active" : null, "返信" + (mine.length ? " " + mine.length : ""));
+    toggle.addEventListener("click", function () { opened[id] = !opened[id]; toggle.blur(); renderClaude(); });
+    bar.appendChild(label); bar.appendChild(range); bar.appendChild(toggle);
+    item.appendChild(bar);
+
+    if (opened[id]) {
+      mine.forEach(function (r) {
+        var line = el("div", "reply", fmt(r.ts).slice(5) + "　" + r.text);
+        var del = el("button", null, "削除");
+        del.addEventListener("click", function () {
+          if (!confirm("この返信を削除しますか？")) return;
+          c.replies = c.replies.filter(function (x) { return x.id !== r.id; });
+          save(); renderClaude();
+        });
+        line.appendChild(document.createTextNode(" "));
+        line.appendChild(del);
+        item.appendChild(line);
       });
-      line.appendChild(document.createTextNode(" "));
-      line.appendChild(del);
-      item.appendChild(line);
-    });
-    var row = el("div", "row"), input = document.createElement("input"), send = el("button", null, "返信");
-    input.type = "text"; input.placeholder = "返信を残す";
-    send.addEventListener("click", function () {
-      var v = input.value.trim();
-      if (!v) return;
-      c.replies.push({ id: uid(), task: id, text: v, ts: Date.now() });
-      save(); send.blur(); renderClaude();
-    });
-    row.appendChild(input); row.appendChild(send);
-    item.appendChild(row);
+      var row = el("div", "row"), input = document.createElement("input"), send = el("button", null, "送る");
+      input.type = "text"; input.placeholder = "返信を残す";
+      send.addEventListener("click", function () {
+        var v = input.value.trim();
+        if (!v) return;
+        c.replies.push({ id: uid(), task: id, text: v, ts: Date.now() });
+        save(); send.blur(); renderClaude();
+      });
+      row.appendChild(input); row.appendChild(send);
+      item.appendChild(row);
+    }
     box.appendChild(item);
   });
 }
