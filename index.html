@@ -32,7 +32,9 @@
   .hidden { display: none; }
   h2 { font-size: 16px; margin: 0 0 4px; }
   #claudeBox { margin-bottom: 24px; }
-  h3 { font-size: 14px; margin: 10px 0 0; border-bottom: 2px solid #000; padding: 4px 0; cursor: pointer; }
+  h3 { font-size: 14px; margin: 10px 0 0; border-bottom: 2px solid #000; padding: 4px 0; cursor: pointer; display: flex; align-items: center; gap: 6px; }
+  h3 span { flex: 1; }
+  h3 button { padding: 2px 12px; font-size: 13px; }
   #claudeBox .item { padding: 5px; margin-top: 5px; }
   .task { display: flex; gap: 8px; align-items: center; }
   .side { width: 84px; flex: none; }
@@ -433,6 +435,23 @@ function closedCategories() {
   try { return JSON.parse(localStorage.getItem(CLOSED)) || {}; } catch (e) { return {}; }
 }
 var opened = {}; // 詳しい表示を開いているタスク
+var ORDER = "worklog-order"; // 分類の並び順
+function categoryOrder() {
+  var saved = [];
+  try { saved = JSON.parse(localStorage.getItem(ORDER)) || []; } catch (e) {}
+  var all = Object.keys(CATEGORIES);
+  return saved.filter(function (k) { return all.indexOf(k) >= 0; })
+    .concat(all.filter(function (k) { return saved.indexOf(k) < 0; }));
+}
+// 表示中の分類の中で、隣と入れ替える
+function moveCategory(cat, step, visible) {
+  var other = visible[visible.indexOf(cat) + step], order = categoryOrder();
+  if (!other) return;
+  var a = order.indexOf(cat), b = order.indexOf(other);
+  order[a] = other; order[b] = cat;
+  localStorage.setItem(ORDER, JSON.stringify(order));
+  renderClaude();
+}
 function renderClaude() {
   var box = document.getElementById("claudeBox"), tasks = cachedTasks(), c = claudeData();
   box.textContent = "";
@@ -440,9 +459,10 @@ function renderClaude() {
   box.appendChild(el("h2", null, "Claudeのタスク"));
   box.appendChild(el("div", "meta", "更新 " + tasks[0][5]));
   function pri(t) { return c.priority[t[0]] || 3; }
-  var order = Object.keys(CATEGORIES), shown = "", closed = closedCategories();
+  var order = categoryOrder(), shown = "", closed = closedCategories();
   var counts = {};
   tasks.forEach(function (t) { counts[category(t[0])] = (counts[category(t[0])] || 0) + 1; });
+  var visible = order.filter(function (k) { return counts[k]; });
   tasks.slice().sort(function (a, b) {
     return order.indexOf(category(a[0])) - order.indexOf(category(b[0])) || pri(b) - pri(a);
   }).forEach(function (t) {
@@ -450,10 +470,20 @@ function renderClaude() {
     var cat = category(id);
     if (cat !== shown) {
       shown = cat;
-      var head = el("h3", null, (closed[cat] ? "▶ " : "▼ ") + CATEGORIES[cat] + "（" + counts[cat] + "）");
+      var head = el("h3");
+      // \uFE0E は絵文字ではなく文字として表示させる指定
+      head.appendChild(el("span", null, (closed[cat] ? "\u25B6\uFE0E " : "\u25BC\uFE0E ") + CATEGORIES[cat] + "（" + counts[cat] + "）"));
+      [[-1, "↑"], [1, "↓"]].forEach(function (m) {
+        var b = el("button", null, m[1]), key = cat;
+        b.disabled = !visible[visible.indexOf(key) + m[0]];
+        b.style.opacity = b.disabled ? 0.3 : 1;
+        b.addEventListener("click", function (e) { e.stopPropagation(); moveCategory(key, m[0], visible); });
+        head.appendChild(b);
+      });
+      var headCat = cat;
       head.addEventListener("click", function () {
         var all = closedCategories();
-        all[cat] = !all[cat];
+        all[headCat] = !all[headCat];
         localStorage.setItem(CLOSED, JSON.stringify(all));
         renderClaude();
       });
