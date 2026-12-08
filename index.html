@@ -30,6 +30,11 @@
   .stages button { padding: 6px 10px; font-size: 13px; }
   .next { margin-top: 8px; font-size: 14px; }
   .hidden { display: none; }
+  h2 { font-size: 16px; margin: 0 0 4px; }
+  #claudeBox { margin-bottom: 24px; }
+  input[type="range"] { width: 100%; accent-color: #000; }
+  .meta { font-size: 13px; color: #555; margin-top: 4px; }
+  .reply { margin-top: 6px; font-size: 14px; white-space: pre-wrap; border-left: 3px solid #000; padding-left: 8px; }
   footer { max-width: 720px; margin: 24px auto 0; padding: 16px; border-top: 1px solid #000; display: flex; gap: 8px; flex-wrap: wrap; }
 </style>
 </head>
@@ -61,6 +66,7 @@
   </section>
 
   <section id="tab-progress" class="hidden">
+    <div id="claudeBox"></div>
     <div class="row" style="margin-top:0">
       <input type="text" id="projTitle" placeholder="動画タイトル">
       <button id="projBtn">追加</button>
@@ -103,7 +109,7 @@ function el(tag, cls, text) {
 }
 
 document.querySelectorAll(".tabBtn").forEach(function (b) {
-  b.addEventListener("click", function () { showTab(b.dataset.tab); });
+  b.addEventListener("click", function () { showTab(b.dataset.tab); if (b.dataset.tab === "progress") loadTasks(); });
 });
 function showTab(name) {
   document.querySelectorAll(".tabBtn").forEach(function (b) {
@@ -294,7 +300,7 @@ document.getElementById("restoreFile").addEventListener("change", function (e) {
     if (!isValid(d)) { alert("バックアップのファイルではないため、読み込みませんでした。"); return; }
     if (!confirm("今の内容を消して、バックアップの内容（投稿" + d.posts.length + "件・アイデア" + d.ideas.length + "件・進捗" + d.projects.length + "件）に置き換えますか？")) return;
     data = d; activeTag = "";
-    save(); renderPosts(); renderIdeas(); renderProjects();
+    save(); renderPosts(); renderIdeas(); renderProjects(); renderClaude();
   });
 });
 function isValid(d) {
@@ -303,6 +309,73 @@ function isValid(d) {
     all(d.posts, function (p) { return typeof p.text === "string"; }) &&
     all(d.ideas, function (i) { return typeof i.text === "string" && Array.isArray(i.tags); }) &&
     all(d.projects, function (p) { return typeof p.title === "string" && STAGES[p.stage] !== undefined; });
+}
+
+// ---- Claudeのタスク（シートから読む。優先度と返信はこちらから送る） ----
+var TASKS = "worklog-tasks";
+function claudeData() {
+  if (!data.claude) data.claude = { priority: {}, replies: [] };
+  return data.claude;
+}
+function cachedTasks() {
+  try { return JSON.parse(localStorage.getItem(TASKS)) || []; } catch (e) { return []; }
+}
+function loadTasks() {
+  var c = syncConf();
+  if (!c.url) return;
+  fetch(c.url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ key: c.key, action: "tasks" }) })
+    .then(function (r) { return r.json(); })
+    .then(function (r) {
+      if (!r.ok || !r.tasks) return;
+      localStorage.setItem(TASKS, JSON.stringify(r.tasks));
+      // 入力中は描き直さない
+      if (!document.activeElement || !document.activeElement.closest("#claudeBox")) renderClaude();
+    })
+    .catch(function () {});
+}
+function renderClaude() {
+  var box = document.getElementById("claudeBox"), tasks = cachedTasks(), c = claudeData();
+  box.innerHTML = "";
+  if (!tasks.length) return;
+  box.appendChild(el("h2", null, "Claudeのタスク"));
+  box.appendChild(el("div", "meta", "更新 " + tasks[0][5]));
+  function pri(t) { return c.priority[t[0]] || 3; }
+  tasks.slice().sort(function (a, b) { return pri(b) - pri(a); }).forEach(function (t) {
+    var id = t[0], item = el("div", "item"), stage = Math.max(0, Math.min(5, +t[2] || 0));
+    item.appendChild(el("div", "text", t[1]));
+    item.appendChild(el("div", "meta", "進み " + "■■■■■".slice(0, stage) + "□□□□□".slice(0, 5 - stage) + "　" + Math.round(+t[4] / 10000).toLocaleString() + "万トークン"));
+    item.appendChild(el("div", "next", t[3]));
+    var label = el("div", "meta", "優先度 " + pri(t));
+    var range = document.createElement("input");
+    range.type = "range"; range.min = 1; range.max = 5; range.step = 1; range.value = pri(t);
+    range.addEventListener("input", function () { label.textContent = "優先度 " + range.value; });
+    range.addEventListener("change", function () { c.priority[id] = +range.value; save(); range.blur(); renderClaude(); });
+    item.appendChild(label);
+    item.appendChild(range);
+    c.replies.filter(function (r) { return r.task === id; }).forEach(function (r) {
+      var line = el("div", "reply", fmt(r.ts).slice(5) + "　" + r.text);
+      var del = el("button", null, "削除");
+      del.addEventListener("click", function () {
+        if (!confirm("この返信を削除しますか？")) return;
+        c.replies = c.replies.filter(function (x) { return x.id !== r.id; });
+        save(); renderClaude();
+      });
+      line.appendChild(document.createTextNode(" "));
+      line.appendChild(del);
+      item.appendChild(line);
+    });
+    var row = el("div", "row"), input = document.createElement("input"), send = el("button", null, "返信");
+    input.type = "text"; input.placeholder = "返信を残す";
+    send.addEventListener("click", function () {
+      var v = input.value.trim();
+      if (!v) return;
+      c.replies.push({ id: uid(), task: id, text: v, ts: Date.now() });
+      save(); send.blur(); renderClaude();
+    });
+    row.appendChild(input); row.appendChild(send);
+    item.appendChild(row);
+    box.appendChild(item);
+  });
 }
 
 // ---- Googleドライブへの同期。送り先と合言葉はこの端末にだけ保存する ----
@@ -365,11 +438,12 @@ document.getElementById("syncBtn").addEventListener("click", function () {
       !confirm("この端末は空です。シートに内容がある場合、空で上書きされます。続けますか？")) return;
   setConf({ url: url, key: key.trim(), rev: 1, sent: 0 });
   sync();
+  loadTasks();
 });
 window.addEventListener("online", sync);
 document.addEventListener("visibilitychange", sync);
 
-renderPosts(); renderIdeas(); renderProjects(); showSync(); sync();
+renderPosts(); renderIdeas(); renderProjects(); renderClaude(); showSync(); sync(); loadTasks();
 
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("sw.js");
