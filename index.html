@@ -32,21 +32,21 @@
   .hidden { display: none; }
   h2 { font-size: 16px; margin: 0 0 4px; }
   #claudeBox { margin-bottom: 24px; }
-  h3 { font-size: 15px; margin: 20px 0 0; border-bottom: 2px solid #000; padding-bottom: 4px; }
-  #claudeBox .item { padding: 8px; margin-top: 8px; }
-  .task { display: flex; gap: 8px; align-items: flex-start; }
-  .side { width: 112px; flex: none; }
+  h3 { font-size: 14px; margin: 10px 0 0; border-bottom: 2px solid #000; padding: 4px 0; cursor: pointer; }
+  #claudeBox .item { padding: 5px; margin-top: 5px; }
+  .task { display: flex; gap: 8px; align-items: center; }
+  .side { width: 84px; flex: none; }
   .info { flex: 1; min-width: 0; }
-  .info .text { font-size: 14px; font-weight: bold; margin: 0; }
-  .info .meta, .info .next { font-size: 12px; margin-top: 2px; }
+  .info .text { font-size: 13px; font-weight: bold; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .info .meta { font-size: 11px; margin: 0; }
   .thumb { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: #eee; border: 1px solid #000; }
-  div.thumb { display: flex; align-items: center; justify-content: center; color: #555; }
-  .side .ops { margin-top: 4px; gap: 4px; flex-wrap: nowrap; }
-  .side button { flex: 1; padding: 4px 0; font-size: 11px; }
-  .pri { display: flex; gap: 8px; align-items: center; margin-top: 4px; }
-  .pri .meta { flex: none; margin: 0; }
-  .pri input { flex: 1; min-width: 0; margin: 0; }
-  .pri button { flex: none; padding: 4px 10px; font-size: 12px; }
+  div.thumb { display: flex; align-items: center; justify-content: center; color: #555; font-size: 12px; }
+  .pri { display: flex; gap: 6px; align-items: center; }
+  .pri .meta { flex: none; }
+  .pri input { flex: 1; min-width: 0; margin: 0; height: 20px; }
+  .detail { margin-top: 6px; border-top: 1px solid #000; padding-top: 6px; }
+  .detail .next { font-size: 13px; }
+  .detail button { padding: 4px 10px; font-size: 12px; }
   input[type="range"] { width: 100%; accent-color: #000; }
   .meta { font-size: 13px; color: #555; margin-top: 4px; }
   .reply { margin-top: 6px; font-size: 14px; white-space: pre-wrap; border-left: 3px solid #000; padding-left: 8px; }
@@ -93,6 +93,8 @@
   <button id="backupBtn">バックアップ保存</button>
   <button id="restoreBtn">バックアップから戻す</button>
   <button id="syncBtn">同期の設定</button>
+  <button id="thumbBtn">サムネ読み込み</button>
+  <input type="file" id="thumbFile" accept=".json,application/json" class="hidden">
   <span id="syncState" style="font-size:12px;color:#555;align-self:center"></span>
   <input type="file" id="restoreFile" accept=".json,application/json" class="hidden">
 </footer>
@@ -377,7 +379,7 @@ function shrink(src, width, done) {
   img.onerror = function () { alert("画像を読み込めませんでした。"); };
   img.src = src;
 }
-function addThumb(item, id, label) {
+function addThumb(parent, id, label) {
   var v = thumbs()[id] || {}, view;
   if (v.img) {
     view = document.createElement("img");
@@ -388,8 +390,11 @@ function addThumb(item, id, label) {
     } else view.src = v.img;
   } else view = el("div", null, v.mosaic ? "■■■" : label);
   view.className = "thumb";
-  item.appendChild(view);
-  var ops = el("div", "ops"), pick = el("button", null, "画像");
+  parent.appendChild(view);
+}
+function thumbButtons(id) {
+  var v = thumbs()[id] || {};
+  var ops = el("div", "ops"), pick = el("button", null, "画像を変える");
   var file = document.createElement("input");
   file.type = "file"; file.accept = "image/*"; file.className = "hidden";
   pick.addEventListener("click", function () { file.click(); });
@@ -398,47 +403,86 @@ function addThumb(item, id, label) {
     var url = URL.createObjectURL(file.files[0]);
     shrink(url, 480, function (data) { URL.revokeObjectURL(url); setThumb(id, { img: data, mosaic: v.mosaic }); });
   });
-  var mosaic = el("button", v.mosaic ? "active" : null, "隠す");
-  mosaic.addEventListener("click", function () { setThumb(id, { img: v.img, mosaic: !v.mosaic }); });
+  var mosaic = el("button", v.mosaic ? "active" : null, "モザイク");
+  mosaic.addEventListener("click", function () { mosaic.blur(); setThumb(id, { img: v.img, mosaic: !v.mosaic }); });
   ops.appendChild(pick); ops.appendChild(mosaic); ops.appendChild(file);
-  item.appendChild(ops);
+  return ops;
 }
-var opened = {}; // 返信欄を開いているタスク
+// サムネをまとめたファイル（このPCで作る）を取り込む
+function importThumbs(text) {
+  var added = 0, all = thumbs();
+  try {
+    var f = JSON.parse(text);
+    if (f.app !== "worklog-thumbs") throw new Error();
+    Object.keys(f.thumbs).forEach(function (id) {
+      if (String(f.thumbs[id]).indexOf("data:image/") !== 0) return;
+      all[id] = { img: f.thumbs[id], mosaic: (all[id] || {}).mosaic };
+      added++;
+    });
+    localStorage.setItem(THUMBS, JSON.stringify(all));
+  } catch (e) { alert("サムネのファイルを読み込めませんでした。"); return; }
+  renderClaude();
+  alert("サムネを" + added + "件読み込みました。");
+}
+
+var CLOSED = "worklog-closed"; // 折りたたんだ分類
+function closedCategories() {
+  try { return JSON.parse(localStorage.getItem(CLOSED)) || {}; } catch (e) { return {}; }
+}
+var opened = {}; // 詳しい表示を開いているタスク
 function renderClaude() {
   var box = document.getElementById("claudeBox"), tasks = cachedTasks(), c = claudeData();
-  box.innerHTML = "";
+  box.textContent = "";
   if (!tasks.length) return;
   box.appendChild(el("h2", null, "Claudeのタスク"));
   box.appendChild(el("div", "meta", "更新 " + tasks[0][5]));
   function pri(t) { return c.priority[t[0]] || 3; }
-  var order = Object.keys(CATEGORIES), shown = "";
+  var order = Object.keys(CATEGORIES), shown = "", closed = closedCategories();
+  var counts = {};
+  tasks.forEach(function (t) { counts[category(t[0])] = (counts[category(t[0])] || 0) + 1; });
   tasks.slice().sort(function (a, b) {
     return order.indexOf(category(a[0])) - order.indexOf(category(b[0])) || pri(b) - pri(a);
   }).forEach(function (t) {
     var id = t[0], item = el("div", "item"), stage = Math.max(0, Math.min(5, +t[2] || 0));
     var cat = category(id);
-    if (cat !== shown) { shown = cat; box.appendChild(el("h3", null, CATEGORIES[cat])); }
-
-    var task = el("div", "task"), side = el("div", "side"), info = el("div", "info");
-    addThumb(side, id, CATEGORIES[cat]);
-    info.appendChild(el("div", "text", t[1]));
-    info.appendChild(el("div", "meta", "■■■■■".slice(0, stage) + "□□□□□".slice(0, 5 - stage) + "　" + Math.round(+t[4] / 10000).toLocaleString() + "万トークン"));
-    info.appendChild(el("div", "next", t[3]));
-    task.appendChild(side); task.appendChild(info);
-    item.appendChild(task);
+    if (cat !== shown) {
+      shown = cat;
+      var head = el("h3", null, (closed[cat] ? "▶ " : "▼ ") + CATEGORIES[cat] + "（" + counts[cat] + "）");
+      head.addEventListener("click", function () {
+        var all = closedCategories();
+        all[cat] = !all[cat];
+        localStorage.setItem(CLOSED, JSON.stringify(all));
+        renderClaude();
+      });
+      box.appendChild(head);
+    }
+    if (closed[cat]) return;
 
     var mine = c.replies.filter(function (r) { return r.task === id; });
+    var task = el("div", "task"), side = el("div", "side"), info = el("div", "info");
+    addThumb(side, id, CATEGORIES[cat]);
+    var title = el("div", "text", t[1]);
+    var meta = el("div", "meta", "■■■■■".slice(0, stage) + "□□□□□".slice(0, 5 - stage) + "　" + Math.round(+t[4] / 10000).toLocaleString() + "万トークン" + (mine.length ? "　返信" + mine.length : ""));
+    [side, title, meta].forEach(function (x) {
+      x.addEventListener("click", function () { opened[id] = !opened[id]; renderClaude(); });
+    });
+
     var bar = el("div", "pri"), label = el("div", "meta", "優先度 " + pri(t));
     var range = document.createElement("input");
     range.type = "range"; range.min = 1; range.max = 5; range.step = 1; range.value = pri(t);
     range.addEventListener("input", function () { label.textContent = "優先度 " + range.value; });
     range.addEventListener("change", function () { c.priority[id] = +range.value; save(); range.blur(); renderClaude(); });
-    var toggle = el("button", opened[id] ? "active" : null, "返信" + (mine.length ? " " + mine.length : ""));
-    toggle.addEventListener("click", function () { opened[id] = !opened[id]; toggle.blur(); renderClaude(); });
-    bar.appendChild(label); bar.appendChild(range); bar.appendChild(toggle);
-    item.appendChild(bar);
+    bar.appendChild(label); bar.appendChild(range);
+
+    info.appendChild(title); info.appendChild(meta); info.appendChild(bar);
+    task.appendChild(side); task.appendChild(info);
+    item.appendChild(task);
 
     if (opened[id]) {
+      var detail = el("div", "detail");
+      detail.appendChild(el("div", "text", t[1]));
+      detail.appendChild(el("div", "next", t[3]));
+      detail.appendChild(thumbButtons(id));
       mine.forEach(function (r) {
         var line = el("div", "reply", fmt(r.ts).slice(5) + "　" + r.text);
         var del = el("button", null, "削除");
@@ -449,9 +493,9 @@ function renderClaude() {
         });
         line.appendChild(document.createTextNode(" "));
         line.appendChild(del);
-        item.appendChild(line);
+        detail.appendChild(line);
       });
-      var row = el("div", "row"), input = document.createElement("input"), send = el("button", null, "送る");
+      var row = el("div", "row"), input = document.createElement("input"), send = el("button", null, "返信");
       input.type = "text"; input.placeholder = "返信を残す";
       send.addEventListener("click", function () {
         var v = input.value.trim();
@@ -460,11 +504,22 @@ function renderClaude() {
         save(); send.blur(); renderClaude();
       });
       row.appendChild(input); row.appendChild(send);
-      item.appendChild(row);
+      detail.appendChild(row);
+      item.appendChild(detail);
     }
     box.appendChild(item);
   });
 }
+
+var thumbFile = document.getElementById("thumbFile");
+document.getElementById("thumbBtn").addEventListener("click", function () { thumbFile.click(); });
+thumbFile.addEventListener("change", function () {
+  var f = thumbFile.files[0];
+  if (!f) return;
+  var reader = new FileReader();
+  reader.onload = function () { importThumbs(reader.result); thumbFile.value = ""; };
+  reader.readAsText(f);
+});
 
 // ---- Googleドライブへの同期。送り先と合言葉はこの端末にだけ保存する ----
 var SYNC = "worklog-sync";
