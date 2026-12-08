@@ -71,6 +71,8 @@
 <footer>
   <button id="backupBtn">バックアップ保存</button>
   <button id="restoreBtn">バックアップから戻す</button>
+  <button id="syncBtn">同期の設定</button>
+  <span id="syncState" style="font-size:12px;color:#555;align-self:center"></span>
   <input type="file" id="restoreFile" accept=".json,application/json" class="hidden">
 </footer>
 <script>
@@ -87,7 +89,7 @@ function load() {
   } catch (e) {}
   return { posts: [], ideas: [], projects: [] };
 }
-function save() { localStorage.setItem(KEY, JSON.stringify(data)); }
+function save() { localStorage.setItem(KEY, JSON.stringify(data)); markDirty(); }
 function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
 function fmt(ts) {
   var d = new Date(ts), p = function (n) { return (n < 10 ? "0" : "") + n; };
@@ -303,7 +305,71 @@ function isValid(d) {
     all(d.projects, function (p) { return typeof p.title === "string" && STAGES[p.stage] !== undefined; });
 }
 
-renderPosts(); renderIdeas(); renderProjects();
+// ---- Googleドライブへの同期。送り先と合言葉はこの端末にだけ保存する ----
+var SYNC = "worklog-sync";
+var syncTimer = null, sending = false;
+function syncConf() {
+  try { return JSON.parse(localStorage.getItem(SYNC)) || {}; } catch (e) { return {}; }
+}
+function setConf(c) { localStorage.setItem(SYNC, JSON.stringify(c)); showSync(); }
+function markDirty() {
+  var c = syncConf();
+  if (!c.url) return;
+  c.rev = (c.rev || 0) + 1;
+  setConf(c);
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(sync, 3000);
+}
+function sync() {
+  var c = syncConf();
+  if (!c.url || sending || c.rev === c.sent) return;
+  sending = true;
+  var rev = c.rev;
+  fetch(c.url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ key: c.key, data: data }) })
+    .then(function (r) { return r.json(); })
+    .then(function (r) {
+      var now = syncConf();
+      if (r.ok) { now.sent = rev; now.at = Date.now(); now.error = ""; }
+      else now.error = r.error === "key" ? "合言葉が違います" : "送り先でエラー";
+      sending = false;
+      setConf(now);
+      if (r.ok && now.rev !== rev) sync();
+    })
+    .catch(function () {
+      var now = syncConf();
+      now.error = "送れませんでした";
+      sending = false;
+      setConf(now);
+    });
+}
+function showSync() {
+  var c = syncConf(), t = "";
+  if (c.url) {
+    if (c.error) t = "未送信（" + c.error + "）";
+    else if (c.rev !== c.sent) t = "未送信";
+    else t = "同期済み " + fmt(c.at).slice(5);
+  }
+  document.getElementById("syncState").textContent = t;
+}
+document.getElementById("syncBtn").addEventListener("click", function () {
+  var c = syncConf();
+  var url = prompt("送り先URL（空にすると同期をやめます）", c.url || "");
+  if (url === null) return;
+  url = url.trim();
+  if (!url) { localStorage.removeItem(SYNC); showSync(); return; }
+  if (url.indexOf("https://script.google.com/") !== 0) { alert("https://script.google.com/ で始まるURLを入れてください。"); return; }
+  var key = prompt("合言葉", c.key || "");
+  if (key === null) return;
+  // 空の端末から送ると、シート側の内容が消える
+  if (!data.posts.length && !data.ideas.length && !data.projects.length &&
+      !confirm("この端末は空です。シートに内容がある場合、空で上書きされます。続けますか？")) return;
+  setConf({ url: url, key: key.trim(), rev: 1, sent: 0 });
+  sync();
+});
+window.addEventListener("online", sync);
+document.addEventListener("visibilitychange", sync);
+
+renderPosts(); renderIdeas(); renderProjects(); showSync(); sync();
 
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("sw.js");
