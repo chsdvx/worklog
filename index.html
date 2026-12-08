@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#000000">
+<title>作業ログ</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-title" content="作業ログ">
+<style>
+  * { box-sizing: border-box; border-radius: 0 !important; }
+  body { margin: 0; font-family: sans-serif; background: #fff; color: #000; }
+  header { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 2px solid #000; }
+  header h1 { font-size: 20px; margin: 0; }
+  button { background: #fff; color: #000; border: 1px solid #000; padding: 8px 14px; font-size: 14px; cursor: pointer; }
+  button.active { background: #000; color: #fff; }
+  nav { display: flex; gap: 8px; padding: 12px 16px 0; }
+  main { padding: 16px; max-width: 720px; margin: 0 auto; }
+  textarea, input[type="text"] { width: 100%; border: 1px solid #000; padding: 10px; font-size: 16px; background: #fff; color: #000; }
+  .row { display: flex; gap: 8px; margin-top: 8px; }
+  .row input { flex: 1; }
+  .item { border: 1px solid #000; padding: 12px; margin-top: 12px; }
+  .item .time { font-size: 12px; color: #555; }
+  .item .text { font-size: 16px; white-space: pre-wrap; margin-top: 4px; }
+  .item .ops { margin-top: 8px; display: flex; gap: 8px; flex-wrap: wrap; }
+  .tags { margin-top: 6px; font-size: 13px; }
+  .stages { display: flex; gap: 4px; margin-top: 8px; flex-wrap: wrap; }
+  .stages button { padding: 6px 10px; font-size: 13px; }
+  .next { margin-top: 8px; font-size: 14px; }
+  .hidden { display: none; }
+  footer { max-width: 720px; margin: 24px auto 0; padding: 16px; border-top: 1px solid #000; display: flex; gap: 8px; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+<header>
+  <h1>作業ログ</h1>
+  <button id="exportBtn">テキストで書き出す</button>
+</header>
+<nav>
+  <button data-tab="times" class="tabBtn active">Times</button>
+  <button data-tab="ideas" class="tabBtn">アイデア</button>
+  <button data-tab="progress" class="tabBtn">進捗</button>
+</nav>
+<main>
+  <section id="tab-times">
+    <textarea id="postText" rows="3" placeholder="短い投稿"></textarea>
+    <div class="row"><button id="postBtn">投稿</button></div>
+    <div id="postList"></div>
+  </section>
+
+  <section id="tab-ideas" class="hidden">
+    <textarea id="ideaText" rows="3" placeholder="アイデアのメモ"></textarea>
+    <div class="row">
+      <input type="text" id="ideaTags" placeholder="タグ（カンマ区切り）">
+      <button id="ideaBtn">追加</button>
+    </div>
+    <div id="tagFilter" class="row" style="flex-wrap:wrap"></div>
+    <div id="ideaList"></div>
+  </section>
+
+  <section id="tab-progress" class="hidden">
+    <div class="row" style="margin-top:0">
+      <input type="text" id="projTitle" placeholder="動画タイトル">
+      <button id="projBtn">追加</button>
+    </div>
+    <div id="projList"></div>
+  </section>
+</main>
+<footer>
+  <button id="backupBtn">バックアップ保存</button>
+  <button id="restoreBtn">バックアップから戻す</button>
+  <input type="file" id="restoreFile" accept=".json,application/json" class="hidden">
+</footer>
+<script>
+"use strict";
+var KEY = "worklog-v1";
+var STAGES = ["企画", "台本", "素材", "編集", "公開"];
+var data = load();
+var activeTag = "";
+
+function load() {
+  try {
+    var d = JSON.parse(localStorage.getItem(KEY));
+    if (d && d.posts && d.ideas && d.projects) return d;
+  } catch (e) {}
+  return { posts: [], ideas: [], projects: [] };
+}
+function save() { localStorage.setItem(KEY, JSON.stringify(data)); }
+function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+function fmt(ts) {
+  var d = new Date(ts), p = function (n) { return (n < 10 ? "0" : "") + n; };
+  return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + " " + p(d.getHours()) + ":" + p(d.getMinutes());
+}
+function el(tag, cls, text) {
+  var e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+
+document.querySelectorAll(".tabBtn").forEach(function (b) {
+  b.addEventListener("click", function () { showTab(b.dataset.tab); });
+});
+function showTab(name) {
+  document.querySelectorAll(".tabBtn").forEach(function (b) {
+    b.classList.toggle("active", b.dataset.tab === name);
+  });
+  ["times", "ideas", "progress"].forEach(function (t) {
+    document.getElementById("tab-" + t).classList.toggle("hidden", t !== name);
+  });
+}
+
+document.getElementById("postBtn").addEventListener("click", function () {
+  var t = document.getElementById("postText").value.trim();
+  if (!t) return;
+  data.posts.unshift({ id: uid(), text: t, ts: Date.now() });
+  document.getElementById("postText").value = "";
+  save(); renderPosts();
+});
+function renderPosts() {
+  var list = document.getElementById("postList");
+  list.innerHTML = "";
+  data.posts.forEach(function (p) {
+    var box = el("div", "item");
+    box.appendChild(el("div", "time", fmt(p.ts)));
+    box.appendChild(el("div", "text", p.text));
+    var ops = el("div", "ops");
+    var del = el("button", null, "削除");
+    del.addEventListener("click", function () {
+      if (!confirm("この投稿を削除しますか？")) return;
+      data.posts = data.posts.filter(function (x) { return x.id !== p.id; });
+      save(); renderPosts();
+    });
+    ops.appendChild(del);
+    box.appendChild(ops);
+    list.appendChild(box);
+  });
+}
+
+document.getElementById("ideaBtn").addEventListener("click", function () {
+  var t = document.getElementById("ideaText").value.trim();
+  if (!t) return;
+  var tags = document.getElementById("ideaTags").value.split(",")
+    .map(function (s) { return s.trim(); }).filter(Boolean);
+  data.ideas.unshift({ id: uid(), text: t, tags: tags, ts: Date.now() });
+  document.getElementById("ideaText").value = "";
+  document.getElementById("ideaTags").value = "";
+  save(); renderIdeas();
+});
+function allTags() {
+  var s = [];
+  data.ideas.forEach(function (i) {
+    i.tags.forEach(function (t) { if (s.indexOf(t) < 0) s.push(t); });
+  });
+  return s;
+}
+function renderIdeas() {
+  var f = document.getElementById("tagFilter");
+  f.innerHTML = "";
+  allTags().forEach(function (t) {
+    var b = el("button", t === activeTag ? "active" : null, t);
+    b.addEventListener("click", function () {
+      activeTag = (activeTag === t) ? "" : t;
+      renderIdeas();
+    });
+    f.appendChild(b);
+  });
+  var list = document.getElementById("ideaList");
+  list.innerHTML = "";
+  data.ideas.filter(function (i) {
+    return !activeTag || i.tags.indexOf(activeTag) >= 0;
+  }).forEach(function (i) {
+    var box = el("div", "item");
+    box.appendChild(el("div", "time", fmt(i.ts)));
+    box.appendChild(el("div", "text", i.text));
+    if (i.tags.length) box.appendChild(el("div", "tags", i.tags.map(function (t) { return "#" + t; }).join(" ")));
+    var ops = el("div", "ops");
+    var move = el("button", null, "進捗へ移す");
+    move.addEventListener("click", function () {
+      data.projects.unshift({ id: uid(), title: i.text, stage: 0, next: "", ts: Date.now() });
+      data.ideas = data.ideas.filter(function (x) { return x.id !== i.id; });
+      save(); renderIdeas(); renderProjects(); showTab("progress");
+    });
+    var del = el("button", null, "削除");
+    del.addEventListener("click", function () {
+      if (!confirm("このアイデアを削除しますか？")) return;
+      data.ideas = data.ideas.filter(function (x) { return x.id !== i.id; });
+      save(); renderIdeas();
+    });
+    ops.appendChild(move); ops.appendChild(del);
+    box.appendChild(ops);
+    list.appendChild(box);
+  });
+}
+
+document.getElementById("projBtn").addEventListener("click", function () {
+  var t = document.getElementById("projTitle").value.trim();
+  if (!t) return;
+  data.projects.unshift({ id: uid(), title: t, stage: 0, next: "", ts: Date.now() });
+  document.getElementById("projTitle").value = "";
+  save(); renderProjects();
+});
+function renderProjects() {
+  var list = document.getElementById("projList");
+  list.innerHTML = "";
+  data.projects.forEach(function (p) {
+    var box = el("div", "item");
+    box.appendChild(el("div", "text", p.title));
+    var stages = el("div", "stages");
+    STAGES.forEach(function (s, idx) {
+      var b = el("button", idx === p.stage ? "active" : null, s);
+      b.addEventListener("click", function () {
+        p.stage = idx; save(); renderProjects();
+      });
+      stages.appendChild(b);
+    });
+    box.appendChild(stages);
+    box.appendChild(el("div", "next", "次の作業：" + (p.next || "未設定")));
+    var ops = el("div", "ops");
+    var edit = el("button", null, "次の作業を編集");
+    edit.addEventListener("click", function () {
+      var v = prompt("次の作業", p.next || "");
+      if (v === null) return;
+      p.next = v.trim(); save(); renderProjects();
+    });
+    var del = el("button", null, "削除");
+    del.addEventListener("click", function () {
+      if (!confirm("「" + p.title + "」を削除しますか？")) return;
+      data.projects = data.projects.filter(function (x) { return x.id !== p.id; });
+      save(); renderProjects();
+    });
+    ops.appendChild(edit); ops.appendChild(del);
+    box.appendChild(ops);
+    list.appendChild(box);
+  });
+}
+
+document.getElementById("exportBtn").addEventListener("click", function () {
+  var lines = [];
+  lines.push("# Times");
+  data.posts.slice().reverse().forEach(function (p) {
+    lines.push(fmt(p.ts) + " " + p.text);
+  });
+  lines.push("", "# アイデア");
+  data.ideas.forEach(function (i) {
+    lines.push(fmt(i.ts) + " " + i.text + (i.tags.length ? " " + i.tags.map(function (t) { return "#" + t; }).join(" ") : ""));
+  });
+  lines.push("", "# 進捗");
+  data.projects.forEach(function (p) {
+    lines.push(p.title + "｜段階：" + STAGES[p.stage] + "｜次の作業：" + (p.next || "未設定"));
+  });
+  saveFile("work-log.txt", lines.join("\n"), "text/plain");
+});
+
+// iPhoneでは共有メニュー、使えない環境ではダウンロード
+function saveFile(name, text, type) {
+  var file = new File([text], name, { type: type });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    navigator.share({ files: [file] }).catch(function (e) {
+      if (e.name !== "AbortError") download(file);
+    });
+    return;
+  }
+  download(file);
+}
+function download(file) {
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(file);
+  a.download = file.name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(function () { URL.revokeObjectURL(a.href); }, 10000);
+}
+
+document.getElementById("backupBtn").addEventListener("click", function () {
+  var day = fmt(Date.now()).slice(0, 10);
+  saveFile("work-log-backup-" + day + ".json", JSON.stringify(data), "application/json");
+});
+document.getElementById("restoreBtn").addEventListener("click", function () {
+  document.getElementById("restoreFile").click();
+});
+document.getElementById("restoreFile").addEventListener("change", function (e) {
+  var f = e.target.files[0];
+  e.target.value = "";
+  if (!f) return;
+  f.text().then(function (text) {
+    var d;
+    try { d = JSON.parse(text); } catch (err) {}
+    if (!isValid(d)) { alert("バックアップのファイルではないため、読み込みませんでした。"); return; }
+    if (!confirm("今の内容を消して、バックアップの内容（投稿" + d.posts.length + "件・アイデア" + d.ideas.length + "件・進捗" + d.projects.length + "件）に置き換えますか？")) return;
+    data = d; activeTag = "";
+    save(); renderPosts(); renderIdeas(); renderProjects();
+  });
+});
+function isValid(d) {
+  function all(a, ok) { return Array.isArray(a) && a.every(function (x) { return x && typeof x.id === "string" && ok(x); }); }
+  return !!d &&
+    all(d.posts, function (p) { return typeof p.text === "string"; }) &&
+    all(d.ideas, function (i) { return typeof i.text === "string" && Array.isArray(i.tags); }) &&
+    all(d.projects, function (p) { return typeof p.title === "string" && STAGES[p.stage] !== undefined; });
+}
+
+renderPosts(); renderIdeas(); renderProjects();
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("sw.js");
+}
+</script>
+</body>
+</html>
