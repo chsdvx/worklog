@@ -56,7 +56,10 @@
 <body>
 <header>
   <h1>作業ログ</h1>
-  <button id="exportBtn">テキストで書き出す</button>
+  <div style="display:flex;gap:8px">
+    <button id="exportBtn">書き出し</button>
+    <button id="reloadBtn">↻ 更新</button>
+  </div>
 </header>
 <nav>
   <button data-tab="times" class="tabBtn active">Times</button>
@@ -587,6 +590,16 @@ window.addEventListener("online", sync);
 document.addEventListener("visibilitychange", sync);
 
 renderPosts(); renderIdeas(); renderProjects(); renderClaude(); showSync(); sync(); loadTasks();
+
+// 手動更新: 読み込み直して、アプリの新しい版とタスクを取りに行く。開いていたタブは保つ
+document.getElementById("reloadBtn").addEventListener("click", function () {
+  sessionStorage.setItem("worklog-tab", document.querySelector(".tabBtn.active").dataset.tab);
+  location.reload();
+});
+if (sessionStorage.getItem("worklog-tab")) {
+  showTab(sessionStorage.getItem("worklog-tab"));
+  sessionStorage.removeItem("worklog-tab");
+}
 
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("sw.js");
