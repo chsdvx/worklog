@@ -349,6 +349,7 @@ function loadTasks() {
     .then(function (r) {
       if (!r.ok || !r.tasks) return;
       localStorage.setItem(TASKS, JSON.stringify(r.tasks));
+      if (r.run) localStorage.setItem("worklog-run", JSON.stringify(r.run));
       loadThumbs(c, r.thumbsAt);
       // 入力中は描き直さない
       if (!document.activeElement || !document.activeElement.closest("#claudeBox")) renderClaude();
@@ -456,12 +457,43 @@ function moveCategory(cat, step, visible) {
   localStorage.setItem(ORDER, JSON.stringify(order));
   renderClaude();
 }
+// 今すぐ実行: シートに要求を書く。PC側の監視が拾って、定期実行と同じ内容を動かす
+function runStatus() {
+  var s; try { s = JSON.parse(localStorage.getItem("worklog-run")); } catch (e) {}
+  if (!s) return "";
+  if (s.req) return "要求済み（PCが拾うのを待っています）";
+  if (s.start > s.done) return "実行中（" + fmt(s.start) + " 開始）";
+  if (s.done) return "前回 " + fmt(s.done) + " 完了" + (s.note ? "：" + s.note : "");
+  return "";
+}
+function runRow() {
+  var row = el("div", "row"), b = el("button", null, "今すぐ実行"), st = el("span", "meta", runStatus());
+  b.addEventListener("click", function () {
+    var c = syncConf();
+    if (!c.url) { alert("先に「同期の設定」を済ませてください"); return; }
+    if (!confirm("今すぐ実行を頼みますか？ PCが起きていれば10分以内に始まり、週の枠を使います（朝の定期実行と同じ上限）。")) return;
+    b.disabled = true;
+    fetch(c.url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ key: c.key, action: "runRequest" }) })
+      .then(function (r) { return r.json(); })
+      .then(function (r) {
+        if (r.run) localStorage.setItem("worklog-run", JSON.stringify(r.run));
+        if (!r.ok) st.textContent = r.error === "recent" ? "直前に終わったばかりです。10分あけてください" : "断られました";
+        else st.textContent = r.already ? "すでに " + (r.already === "running" ? "実行中" : "要求済み") + "です" : runStatus();
+      })
+      .catch(function () { st.textContent = "送れませんでした（通信を確認）"; })
+      .then(function () { b.disabled = false; });
+  });
+  row.style.alignItems = "center";
+  row.appendChild(b); row.appendChild(st);
+  return row;
+}
 function renderClaude() {
   var box = document.getElementById("claudeBox"), tasks = cachedTasks(), c = claudeData();
   box.textContent = "";
   if (!tasks.length) return;
   box.appendChild(el("h2", null, "Claudeのタスク"));
   box.appendChild(el("div", "meta", "更新 " + tasks[0][5]));
+  box.appendChild(runRow());
   function pri(t) { return c.priority[t[0]] || 3; }
   var order = categoryOrder(), shown = "", closed = closedCategories();
   var counts = {};
