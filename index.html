@@ -99,6 +99,7 @@
   <button id="restoreBtn">バックアップから戻す</button>
   <button id="syncBtn">同期の設定</button>
   <span id="syncState" style="font-size:12px;color:#555;align-self:center"></span>
+  <button id="takeBtn" class="hidden">この内容で置き換える</button>
   <input type="file" id="restoreFile" accept=".json,application/json" class="hidden">
 </footer>
 <script>
@@ -550,6 +551,7 @@ function renderClaude() {
 // ---- Googleドライブへの同期。送り先と合言葉はこの端末にだけ保存する ----
 var SYNC = "worklog-sync";
 var syncTimer = null, sending = false;
+var OTHER = "別の保存場所が同期中";
 function syncConf() {
   try { return JSON.parse(localStorage.getItem(SYNC)) || {}; } catch (e) { return {}; }
 }
@@ -562,17 +564,23 @@ function markDirty() {
   clearTimeout(syncTimer);
   syncTimer = setTimeout(sync, 3000);
 }
-function sync() {
+// 保存場所ごとの番号。バックアップには含めない
+function deviceId() {
+  var id = localStorage.getItem("worklog-device");
+  if (!id) { id = uid(); localStorage.setItem("worklog-device", id); }
+  return id;
+}
+function sync(takeover) {
   var c = syncConf();
   if (!c.url || sending || c.rev === c.sent) return;
   sending = true;
   var rev = c.rev;
-  fetch(c.url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ key: c.key, data: data }) })
+  fetch(c.url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ key: c.key, data: data, device: deviceId(), takeover: takeover === true }) })
     .then(function (r) { return r.json(); })
     .then(function (r) {
       var now = syncConf();
       if (r.ok) { now.sent = rev; now.at = Date.now(); now.error = ""; }
-      else now.error = r.error === "key" ? "合言葉が違います" : "送り先でエラー";
+      else now.error = r.error === "key" ? "合言葉が違います" : r.error === "other" ? OTHER : "送り先でエラー";
       sending = false;
       setConf(now);
       if (r.ok && now.rev !== rev) sync();
@@ -592,7 +600,12 @@ function showSync() {
     else t = "同期済み " + fmt(c.at).slice(5);
   }
   document.getElementById("syncState").textContent = t;
+  document.getElementById("takeBtn").classList.toggle("hidden", c.error !== OTHER);
 }
+document.getElementById("takeBtn").addEventListener("click", function () {
+  if (!confirm("シートの内容を、この画面の内容（投稿" + data.posts.length + "件・アイデア" + data.ideas.length + "件・進捗" + data.projects.length + "件）に置き換えますか？以後はこの画面から同期します。")) return;
+  sync(true);
+});
 document.getElementById("syncBtn").addEventListener("click", function () {
   var c = syncConf();
   var url = prompt("送り先URL（空にすると同期をやめます）", c.url || "");
@@ -609,8 +622,8 @@ document.getElementById("syncBtn").addEventListener("click", function () {
   sync();
   loadTasks();
 });
-window.addEventListener("online", sync);
-document.addEventListener("visibilitychange", sync);
+window.addEventListener("online", function () { sync(); });
+document.addEventListener("visibilitychange", function () { sync(); });
 
 renderPosts(); renderIdeas(); renderProjects(); renderClaude(); showSync(); sync(); loadTasks();
 
