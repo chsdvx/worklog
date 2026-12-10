@@ -187,6 +187,22 @@ function allTags() {
   });
   return s;
 }
+// 割当先: 既存のタスクの id をアイデアのタグに付ける（同期やバックアップにそのまま乗る）
+function assignable() { return cachedTasks().filter(function (t) { return t[0] !== "other-auto"; }); }
+function assignSelect(newCard, onPick) {
+  var s = document.createElement("select");
+  function add(v, text) { var o = document.createElement("option"); o.value = v; o.textContent = text; s.appendChild(o); }
+  add("", "割当先を選ぶ");
+  assignable().forEach(function (t) { add(t[0], t[1]); });
+  if (newCard) add("new", "新しい進捗カード");
+  s.style.cssText = "padding:8px;max-width:100%;font-size:14px";
+  s.addEventListener("change", function () { if (s.value) onPick(s.value); });
+  return s;
+}
+function assignTag(tags, id) {
+  var ids = assignable().map(function (t) { return t[0]; });
+  return tags.filter(function (x) { return ids.indexOf(x) < 0; }).concat(id);
+}
 function renderIdeas() {
   var f = document.getElementById("tagFilter");
   f.innerHTML = "";
@@ -227,11 +243,13 @@ function renderIdeas() {
     });
     box.appendChild(st);
     var ops = el("div", "ops");
-    var move = el("button", null, "進捗へ移す");
-    move.addEventListener("click", function () {
-      data.projects.unshift({ id: uid(), title: i.text, stage: 0, next: "", ts: Date.now() });
-      data.ideas = data.ideas.filter(function (x) { return x.id !== i.id; });
-      save(); renderIdeas(); renderProjects(); showTab("progress");
+    var move = assignSelect(true, function (v) {
+      if (v === "new") {
+        data.projects.unshift({ id: uid(), title: i.text, stage: 0, next: "", ts: Date.now() });
+        data.ideas = data.ideas.filter(function (x) { return x.id !== i.id; });
+      } else i.tags = assignTag(i.tags, v);
+      save(); renderIdeas(); renderProjects(); renderClaude();
+      if (v === "new") showTab("progress");
     });
     var del = el("button", null, "削除");
     del.addEventListener("click", function () {
@@ -275,6 +293,12 @@ function renderProjects() {
       if (v === null) return;
       p.next = v.trim(); save(); renderProjects();
     });
+    if (assignable().length) ops.appendChild(assignSelect(false, function (v) {
+      if (!confirm("「" + p.title + "」をタスクのメモに移し、このカードを消しますか？")) { renderProjects(); return; }
+      data.ideas.unshift({ id: uid(), text: p.title + (p.next ? "（次の作業: " + p.next + "）" : ""), tags: [v], ts: p.ts });
+      data.projects = data.projects.filter(function (x) { return x.id !== p.id; });
+      save(); renderIdeas(); renderProjects(); renderClaude();
+    }));
     var del = el("button", null, "削除");
     del.addEventListener("click", function () {
       if (!confirm("「" + p.title + "」を削除しますか？")) return;
@@ -549,10 +573,11 @@ function renderClaude() {
     if (closed[cat]) return;
 
     var mine = c.replies.filter(function (r) { return r.task === id; });
+    var notes = data.ideas.filter(function (i) { return i.tags.indexOf(id) >= 0; });
     var task = el("div", "task"), side = el("div", "side"), info = el("div", "info");
     addThumb(side, id, CATEGORIES[cat]);
     var title = el("div", "text", t[1]);
-    var meta = el("div", "meta", "■■■■■".slice(0, stage) + "□□□□□".slice(0, 5 - stage) + "　" + Math.round(+t[4] / 10000).toLocaleString() + "万トークン" + (mine.length ? "　返信" + mine.length : ""));
+    var meta = el("div", "meta", "■■■■■".slice(0, stage) + "□□□□□".slice(0, 5 - stage) + "　" + Math.round(+t[4] / 10000).toLocaleString() + "万トークン" + (mine.length ? "　返信" + mine.length : "") + (notes.length ? "　メモ" + notes.length : ""));
     [side, title, meta].forEach(function (x) {
       x.addEventListener("click", function () { opened[id] = !opened[id]; renderClaude(); });
     });
@@ -573,6 +598,7 @@ function renderClaude() {
       detail.appendChild(el("div", "text", t[1]));
       detail.appendChild(el("div", "next", t[3]));
       detail.appendChild(thumbButtons(id));
+      notes.forEach(function (n) { detail.appendChild(el("div", "reply", "メモ　" + n.text)); });
       mine.forEach(function (r) {
         var line = el("div", "reply", fmt(r.ts).slice(5) + "　" + r.text);
         var del = el("button", null, "削除");
