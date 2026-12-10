@@ -189,10 +189,20 @@ function allTags() {
 }
 // 割当先: 既存のタスクの id をアイデアのタグに付ける（同期やバックアップにそのまま乗る）
 function assignable() { return cachedTasks().filter(function (t) { return t[0] !== "other-auto"; }); }
+function generals() {
+  var seen = [];
+  assignable().forEach(function (t) { var k = category(t[0]); if (seen.indexOf(k) < 0) seen.push(k); });
+  return seen.map(function (k) { return [k + "-general", CATEGORIES[k] + "（全般）"]; });
+}
+function memoLines(box, tag, label) {
+  data.ideas.filter(function (i) { return i.tags.indexOf(tag) >= 0; }).forEach(function (i) { box.appendChild(el("div", "reply", label + "　" + i.text)); });
+}
 function assignSelect(newCard, onPick) {
   var s = document.createElement("select");
   function add(v, text) { var o = document.createElement("option"); o.value = v; o.textContent = text; s.appendChild(o); }
   add("", "割当先を選ぶ");
+  add("general", "全体（General）");
+  generals().forEach(function (g) { add(g[0], g[1]); });
   assignable().forEach(function (t) { add(t[0], t[1]); });
   if (newCard) add("new", "新しい進捗カード");
   s.style.cssText = "padding:8px;max-width:100%;font-size:14px";
@@ -200,7 +210,7 @@ function assignSelect(newCard, onPick) {
   return s;
 }
 function assignTag(tags, id) {
-  var ids = assignable().map(function (t) { return t[0]; });
+  var ids = assignable().concat(generals()).map(function (t) { return t[0]; }).concat("general");
   return tags.filter(function (x) { return ids.indexOf(x) < 0; }).concat(id);
 }
 function renderIdeas() {
@@ -235,13 +245,7 @@ function renderIdeas() {
     if (i.tags.length) box.appendChild(el("div", "tags", i.tags.map(function (t) { return "#" + t; }).join(" ")));
     // seen はAI側が読んだ時刻（付いているときだけ出す）
     if (i.seen) box.appendChild(el("div", "meta", "既読 " + fmt(i.seen).slice(5)));
-    var st = el("div", "stages");
-    STATUS.forEach(function (s, n) {
-      var b = el("button", (i.status || 0) === n ? "active" : null, s);
-      b.addEventListener("click", function () { i.status = n; save(); renderIdeas(); });
-      st.appendChild(b);
-    });
-    box.appendChild(st);
+    box.appendChild(el("div", "meta", "状況：" + STATUS[i.status || 0]));
     var ops = el("div", "ops");
     var move = assignSelect(true, function (v) {
       if (v === "new") {
@@ -257,7 +261,9 @@ function renderIdeas() {
       data.ideas = data.ideas.filter(function (x) { return x.id !== i.id; });
       save(); renderIdeas();
     });
-    ops.appendChild(move); ops.appendChild(del);
+    var stop = el("button", null, i.status === 3 ? "中止を取り消す" : "中止する");
+    stop.addEventListener("click", function () { i.status = i.status === 3 ? 0 : 3; save(); renderIdeas(); });
+    ops.appendChild(move); ops.appendChild(stop); ops.appendChild(del);
     box.appendChild(ops);
     list.appendChild(box);
   });
@@ -386,6 +392,20 @@ function claudeData() {
 function cachedTasks() {
   try { return JSON.parse(localStorage.getItem(TASKS)) || []; } catch (e) { return []; }
 }
+// Claude がシート「状況」に書いた [日時, 本文, 状況, 既読日時] をアイデアに反映する
+function applyStates(rows) {
+  function norm(s) { return String(s).replace(/ (\d):/, " 0$1:"); }
+  var changed = false;
+  rows.forEach(function (r) {
+    data.ideas.forEach(function (i) {
+      if (fmt(i.ts) !== norm(r[0]) || i.text !== r[1]) return;
+      var n = STATUS.indexOf(r[2]), seen = Date.parse(norm(r[3]).replace(" ", "T"));
+      if (n >= 0 && i.status !== 3 && (i.status || 0) !== n) { i.status = n; changed = true; }
+      if (seen && i.seen !== seen) { i.seen = seen; changed = true; }
+    });
+  });
+  if (changed) { save(); renderIdeas(); }
+}
 function loadTasks() {
   var c = syncConf();
   if (!c.url) return;
@@ -394,6 +414,7 @@ function loadTasks() {
     .then(function (r) {
       if (!r.ok || !r.tasks) return;
       localStorage.setItem(TASKS, JSON.stringify(r.tasks));
+      applyStates(r.states || []);
       if (r.run) localStorage.setItem("worklog-run", JSON.stringify(r.run));
       loadThumbs(c, r.thumbsAt);
       // 入力中は描き直さない
@@ -539,6 +560,7 @@ function renderClaude() {
   box.appendChild(el("h2", null, "Claudeのタスク"));
   box.appendChild(el("div", "meta", "更新 " + tasks[0][5]));
   box.appendChild(runRow());
+  memoLines(box, "general", "全体メモ");
   function pri(t) { return c.priority[t[0]] || 3; }
   var order = categoryOrder(), shown = "", closed = closedCategories();
   var counts = {};
@@ -569,6 +591,7 @@ function renderClaude() {
         renderClaude();
       });
       box.appendChild(head);
+      if (!closed[cat]) memoLines(box, cat + "-general", "全般メモ");
     }
     if (closed[cat]) return;
 
