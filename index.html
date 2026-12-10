@@ -105,6 +105,8 @@
 <script>
 "use strict";
 var KEY = "worklog-v1";
+var STATUS = ["未対応", "対応中", "完了", "中止"];
+var activeStatus = "";
 var STAGES = ["企画", "台本", "素材", "編集", "公開"];
 var data = load();
 var activeTag = "";
@@ -196,15 +198,34 @@ function renderIdeas() {
     });
     f.appendChild(b);
   });
+  // 状況でしぼる（押し直すと全部）
+  var sf = el("div", "ops");
+  sf.style.width = "100%";
+  STATUS.forEach(function (s, n) {
+    var count = data.ideas.filter(function (i) { return (i.status || 0) === n; }).length;
+    var b = el("button", activeStatus === n ? "active" : null, s + " " + count);
+    b.addEventListener("click", function () { activeStatus = activeStatus === n ? "" : n; renderIdeas(); });
+    sf.appendChild(b);
+  });
+  f.appendChild(sf);
   var list = document.getElementById("ideaList");
   list.innerHTML = "";
   data.ideas.filter(function (i) {
-    return !activeTag || i.tags.indexOf(activeTag) >= 0;
+    return (!activeTag || i.tags.indexOf(activeTag) >= 0) && (activeStatus === "" || (i.status || 0) === activeStatus);
   }).forEach(function (i) {
     var box = el("div", "item");
     box.appendChild(el("div", "time", fmt(i.ts)));
     box.appendChild(el("div", "text", i.text));
     if (i.tags.length) box.appendChild(el("div", "tags", i.tags.map(function (t) { return "#" + t; }).join(" ")));
+    // seen はAI側が読んだ時刻（付いているときだけ出す）
+    if (i.seen) box.appendChild(el("div", "meta", "既読 " + fmt(i.seen).slice(5)));
+    var st = el("div", "stages");
+    STATUS.forEach(function (s, n) {
+      var b = el("button", (i.status || 0) === n ? "active" : null, s);
+      b.addEventListener("click", function () { i.status = n; save(); renderIdeas(); });
+      st.appendChild(b);
+    });
+    box.appendChild(st);
     var ops = el("div", "ops");
     var move = el("button", null, "進捗へ移す");
     move.addEventListener("click", function () {
