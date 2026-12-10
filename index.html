@@ -246,6 +246,25 @@ function renderIdeas() {
     // seen はAI側が読んだ時刻（付いているときだけ出す）
     if (i.seen) box.appendChild(el("div", "meta", "既読 " + fmt(i.seen).slice(5)));
     box.appendChild(el("div", "meta", "状況：" + STATUS[i.status || 0]));
+    // Claude からの返事と、それへの本人の返し
+    if (i.answer) {
+      var ans = el("div", "reply", "Claude：" + i.answer);
+      ans.style.whiteSpace = "pre-wrap";
+      box.appendChild(ans);
+      claudeData().replies.filter(function (r) { return r.idea === i.id && r.kind === "answer"; }).forEach(function (r) {
+        box.appendChild(el("div", "reply", "自分：" + r.text.replace(/^返事（[^）]*）：/, "") + (r.seen ? "　（既読）" : "")));
+      });
+      var row = el("div", "row"), input = document.createElement("input"), send = el("button", null, "返す");
+      input.type = "text"; input.placeholder = "返事を書く";
+      send.addEventListener("click", function () {
+        var v = input.value.trim();
+        if (!v) return;
+        var to = i.tags.filter(function (x) { return /-|^general$/.test(x); })[0] || "general";
+        claudeData().replies.push({ id: uid(), idea: i.id, kind: "answer", task: to, text: "返事（" + i.text.slice(0, 20).replace(/[\r\n）]/g, " ") + "）：" + v, ts: Date.now() });
+        save(); renderIdeas(); renderClaude();
+      });
+      row.appendChild(input); row.appendChild(send); box.appendChild(row);
+    }
     var ops = el("div", "ops");
     var move = assignSelect(true, function (v) {
       if (v === "new") {
@@ -264,7 +283,7 @@ function renderIdeas() {
     var stop = el("button", null, i.status === 3 ? "中止を取り消す" : "中止する");
     stop.addEventListener("click", function () { i.status = i.status === 3 ? 0 : 3; save(); renderIdeas(); });
     // 進めて: 返信として指示を残す（定期実行と「今すぐ実行」が拾う）。押し直すと取り消し
-    var asked = claudeData().replies.filter(function (r) { return r.idea === i.id; })[0];
+    var asked = claudeData().replies.filter(function (r) { return r.idea === i.id && r.kind !== "answer"; })[0];
     var go = el("button", asked ? "active" : null, asked ? "依頼済み（取り消す）" : "進めて");
     go.addEventListener("click", function () {
       var c = claudeData();
@@ -418,9 +437,17 @@ function applyStates(rows) {
       var n = STATUS.indexOf(r[2]), seen = Date.parse(norm(r[3]).replace(" ", "T"));
       if (n >= 0 && i.status !== 3 && (i.status || 0) !== n) { i.status = n; changed = true; }
       if (seen && i.seen !== seen) { i.seen = seen; changed = true; }
+      if (r[4] && i.answer !== r[4]) { i.answer = r[4]; changed = true; }
     });
   });
-  if (changed) { save(); renderIdeas(); }
+  // 返信にも既読を付ける
+  rows.forEach(function (r) {
+    claudeData().replies.forEach(function (x) {
+      var seen = Date.parse(norm(r[3]).replace(" ", "T"));
+      if (seen && x.seen !== seen && fmt(x.ts) === norm(r[0]) && x.text === r[1]) { x.seen = seen; changed = true; }
+    });
+  });
+  if (changed) { save(); renderIdeas(); renderClaude(); }
 }
 function loadTasks() {
   var c = syncConf();
@@ -639,7 +666,7 @@ function renderClaude() {
       detail.appendChild(thumbButtons(id));
       notes.forEach(function (n) { detail.appendChild(el("div", "reply", "メモ　" + n.text)); });
       mine.forEach(function (r) {
-        var line = el("div", "reply", fmt(r.ts).slice(5) + "　" + r.text);
+        var line = el("div", "reply", fmt(r.ts).slice(5) + "　" + r.text + (r.seen ? "　（既読）" : ""));
         var del = el("button", null, "削除");
         del.addEventListener("click", function () {
           if (!confirm("この返信を削除しますか？")) return;
