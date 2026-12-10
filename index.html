@@ -263,6 +263,22 @@ function renderIdeas() {
     });
     var stop = el("button", null, i.status === 3 ? "中止を取り消す" : "中止する");
     stop.addEventListener("click", function () { i.status = i.status === 3 ? 0 : 3; save(); renderIdeas(); });
+    // 進めて: 返信として指示を残す（定期実行と「今すぐ実行」が拾う）。押し直すと取り消し
+    var asked = claudeData().replies.filter(function (r) { return r.idea === i.id; })[0];
+    var go = el("button", asked ? "active" : null, asked ? "依頼済み（取り消す）" : "進めて");
+    go.addEventListener("click", function () {
+      var c = claudeData();
+      if (asked) {
+        if (!confirm("依頼を取り消しますか？")) return;
+        c.replies = c.replies.filter(function (r) { return r.id !== asked.id; });
+      } else {
+        var ids = assignable().map(function (t) { return t[0]; }).concat(generals().map(function (g) { return g[0]; }), "general");
+        var to = i.tags.filter(function (x) { return ids.indexOf(x) >= 0; })[0] || "general";
+        c.replies.push({ id: uid(), idea: i.id, task: to, text: "進めて：" + i.text, ts: Date.now() });
+      }
+      save(); renderIdeas(); renderClaude();
+    });
+    if (asked || (i.status || 0) < 2) ops.appendChild(go);
     ops.appendChild(move); ops.appendChild(stop); ops.appendChild(del);
     box.appendChild(ops);
     list.appendChild(box);
