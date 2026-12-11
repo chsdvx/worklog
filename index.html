@@ -54,6 +54,7 @@
   .reply { margin-top: 6px; font-size: 14px; white-space: pre-wrap; border-left: 3px solid #000; padding-left: 8px; }
   footer { max-width: 720px; margin: 24px auto 0; padding: 16px; border-top: 1px solid #000; display: flex; gap: 8px; flex-wrap: wrap; }
   .post { cursor: pointer; }
+  #tab-detail { touch-action: pan-y; min-height: 80vh; }
   .clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; }
   #tab-detail .row { position: sticky; bottom: 0; background: #fff; padding: 8px 0; }
 </style>
@@ -158,12 +159,17 @@ function closeView() {
 window.addEventListener("popstate", closeView);
 // 左端から右へなぞると戻る
 var swipe = null;
-document.addEventListener("touchstart", function (e) { var p = e.touches[0]; swipe = view && p.clientX < 30 ? { x: p.clientX, y: p.clientY } : null; }, { passive: true });
-document.addEventListener("touchend", function (e) {
-  var p = e.changedTouches[0];
-  if (swipe && p.clientX - swipe.x > 70 && Math.abs(p.clientY - swipe.y) < 60) history.back();
-  swipe = null;
-});
+document.addEventListener("touchstart", function (e) {
+  var p = e.touches[0];
+  swipe = view && e.touches.length === 1 && !e.target.closest("input, select, textarea") ? { x: p.clientX, y: p.clientY } : null;
+}, { passive: true });
+// 指を離す前に判定する（端末側に横取りされると「離した」が届かないため）
+document.addEventListener("touchmove", function (e) {
+  if (!swipe) return;
+  var p = e.touches[0], dx = p.clientX - swipe.x, dy = Math.abs(p.clientY - swipe.y);
+  if (dy > 40) swipe = null;
+  else if (dx > 70 && dx > dy * 2) { swipe = null; history.back(); }
+}, { passive: true });
 function renderDetail() {
   if (!view) return;
   var box = document.getElementById("tab-detail"), a = document.activeElement;
