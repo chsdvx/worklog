@@ -314,7 +314,7 @@ function answerPanel(box, key, o, to, head, always) {
   var row = el("div", "row"), input = document.createElement("input"), send = el("button", null, "返す");
   input.type = "text"; input.placeholder = has ? "言葉で返す" : "追記する"; onEnter(input, send);
   keepDraft(input, "a:" + key);
-  send.addEventListener("click", function () { var v = input.value.trim(); if (v) { delete drafts["a:" + key]; send.blur(); reply(v); } });
+  send.addEventListener("click", function () { var v = input.value.trim(); if (v) { delete drafts["a:" + key]; saveDrafts(); send.blur(); reply(v); } });
   row.appendChild(input); row.appendChild(send); box.appendChild(row);
 }
 function ideaTarget(i) { return i.tags.filter(function (x) { return /-|^general$/.test(x); })[0] || "general"; }
@@ -344,11 +344,13 @@ function ideaCards(box, tag) {
     box.appendChild(card); });
 }
 var drafts = {};
+try { drafts = JSON.parse(localStorage.getItem("worklog-drafts")) || {}; } catch (e) {}
+function saveDrafts() { localStorage.setItem("worklog-drafts", JSON.stringify(drafts)); }
 function onEnter(input, button) {
   input.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) button.click(); });
 }
 // 描き直しても書きかけが消えないようにする
-function keepDraft(input, key) { input.value = drafts[key] || ""; input.addEventListener("input", function () { drafts[key] = input.value; }); }
+function keepDraft(input, key) { input.value = drafts[key] || ""; input.addEventListener("input", function () { drafts[key] = input.value; saveDrafts(); }); }
 function assignSelect(newCard, onPick, tags) {
   var s = document.createElement("select");
   function add(v, text) { var o = document.createElement("option"); o.value = v; o.textContent = text; s.appendChild(o); }
@@ -412,6 +414,7 @@ function ideaFull(box, i) {
       if (v === "new") {
         data.projects.unshift({ id: uid(), title: i.text, stage: 0, next: "", ts: Date.now() });
         data.ideas = data.ideas.filter(function (x) { return x.id !== i.id; });
+        withdraw(i.id);
       } else i.tags = assignTag(i.tags, v);
       save(); renderIdeas(); renderProjects(); renderClaude();
     }, i.tags);
@@ -712,6 +715,7 @@ function moveCategory(cat, step, visible) {
 function runStatus() {
   var s; try { s = JSON.parse(localStorage.getItem("worklog-run")); } catch (e) {}
   if (!s) return "";
+  if (s.req && Date.now() - s.req > 30 * 60000) return "PCが応答せず、要求は期限切れです";
   if (s.req) return "要求済み " + fmt(s.req).slice(11) + "（10分以内に開始）";
   if (s.start > s.done) return "実行中（" + fmt(s.start) + " 開始）";
   if (s.done) return "前回 " + fmt(s.done) + " 完了" + (s.note ? "：" + s.note : "");
@@ -827,7 +831,7 @@ function taskFull(detail, t) {
       send.addEventListener("click", function () {
         var v = input.value.trim();
         if (!v) return;
-        delete drafts["t:" + id];
+        delete drafts["t:" + id]; saveDrafts();
         c.replies.push({ id: uid(), task: id, text: v, ts: Date.now() });
         save(); send.blur(); renderClaude();
       });
