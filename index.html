@@ -59,39 +59,29 @@
 <header>
   <h1>作業ログ</h1>
   <div style="display:flex;gap:8px">
+    <button id="viewBtn">アイデア</button>
     <button id="exportBtn">書き出し</button>
     <button id="reloadBtn">↻ 更新</button>
   </div>
 </header>
-<nav>
-  <button data-tab="times" class="tabBtn active">Times</button>
-  <button data-tab="ideas" class="tabBtn">アイデア</button>
-  <button data-tab="progress" class="tabBtn">進捗</button>
-</nav>
 <main>
-  <section id="tab-times">
-    <textarea id="postText" rows="3" placeholder="短い投稿"></textarea>
-    <div class="row"><button id="postBtn">投稿</button></div>
-    <div id="postList"></div>
-  </section>
 
-  <section id="tab-ideas" class="hidden">
-    <textarea id="ideaText" rows="3" placeholder="アイデアのメモ"></textarea>
-    <div class="row">
-      <input type="text" id="ideaTags" placeholder="タグ（カンマ区切り）">
-      <button id="ideaBtn">追加</button>
-    </div>
-    <div id="tagFilter" class="row" style="flex-wrap:wrap"></div>
-    <div id="ideaList"></div>
-  </section>
-
-  <section id="tab-progress" class="hidden">
+  <section id="tab-progress">
     <div id="claudeBox"></div>
     <div class="row" style="margin-top:0">
       <input type="text" id="projTitle" placeholder="動画タイトル">
       <button id="projBtn">追加</button>
     </div>
     <div id="projList"></div>
+  </section>
+
+  <section id="tab-ideas" class="hidden">
+    <textarea id="ideaText" rows="3" placeholder="アイデアのメモ"></textarea>
+    <div class="row">
+      <button id="ideaBtn">追加</button>
+    </div>
+    <div id="tagFilter" class="row" style="flex-wrap:wrap"></div>
+    <div id="ideaList"></div>
   </section>
 </main>
 <footer>
@@ -131,53 +121,22 @@ function el(tag, cls, text) {
   return e;
 }
 
-document.querySelectorAll(".tabBtn").forEach(function (b) {
-  b.addEventListener("click", function () { showTab(b.dataset.tab); if (b.dataset.tab === "progress") loadTasks(); });
-});
-function showTab(name) {
-  document.querySelectorAll(".tabBtn").forEach(function (b) {
-    b.classList.toggle("active", b.dataset.tab === name);
-  });
-  ["times", "ideas", "progress"].forEach(function (t) {
-    document.getElementById("tab-" + t).classList.toggle("hidden", t !== name);
-  });
+function showIdeas(on) {
+  document.getElementById("tab-ideas").classList.toggle("hidden", !on);
+  document.getElementById("tab-progress").classList.toggle("hidden", on);
+  document.getElementById("viewBtn").textContent = on ? "← 進捗" : "アイデア";
 }
-
-document.getElementById("postBtn").addEventListener("click", function () {
-  var t = document.getElementById("postText").value.trim();
-  if (!t) return;
-  data.posts.unshift({ id: uid(), text: t, ts: Date.now() });
-  document.getElementById("postText").value = "";
-  save(); renderPosts();
+document.getElementById("viewBtn").addEventListener("click", function () {
+  var on = document.getElementById("tab-ideas").classList.contains("hidden");
+  showIdeas(on);
+  if (!on) loadTasks();
 });
-function renderPosts() {
-  var list = document.getElementById("postList");
-  list.innerHTML = "";
-  data.posts.forEach(function (p) {
-    var box = el("div", "item");
-    box.appendChild(el("div", "time", fmt(p.ts)));
-    box.appendChild(el("div", "text", p.text));
-    var ops = el("div", "ops");
-    var del = el("button", null, "削除");
-    del.addEventListener("click", function () {
-      if (!confirm("この投稿を削除しますか？")) return;
-      data.posts = data.posts.filter(function (x) { return x.id !== p.id; });
-      save(); renderPosts();
-    });
-    ops.appendChild(del);
-    box.appendChild(ops);
-    list.appendChild(box);
-  });
-}
 
 document.getElementById("ideaBtn").addEventListener("click", function () {
   var t = document.getElementById("ideaText").value.trim();
   if (!t) return;
-  var tags = document.getElementById("ideaTags").value.split(",")
-    .map(function (s) { return s.trim(); }).filter(Boolean);
-  data.ideas.unshift({ id: uid(), text: t, tags: tags, ts: Date.now() });
+  data.ideas.unshift({ id: uid(), text: t, tags: [], ts: Date.now() });
   document.getElementById("ideaText").value = "";
-  document.getElementById("ideaTags").value = "";
   save(); renderIdeas();
 });
 function allTags() {
@@ -272,7 +231,7 @@ function renderIdeas() {
         data.ideas = data.ideas.filter(function (x) { return x.id !== i.id; });
       } else i.tags = assignTag(i.tags, v);
       save(); renderIdeas(); renderProjects(); renderClaude();
-      if (v === "new") showTab("progress");
+      if (v === "new") showIdeas(false);
     });
     var del = el("button", null, "削除");
     del.addEventListener("click", function () {
@@ -407,7 +366,7 @@ document.getElementById("restoreFile").addEventListener("change", function (e) {
     if (!isValid(d)) { alert("バックアップのファイルではないため、読み込みませんでした。"); return; }
     if (!confirm("今の内容を消して、バックアップの内容（投稿" + d.posts.length + "件・アイデア" + d.ideas.length + "件・進捗" + d.projects.length + "件）に置き換えますか？")) return;
     data = d; activeTag = "";
-    save(); renderPosts(); renderIdeas(); renderProjects(); renderClaude();
+    save(); renderIdeas(); renderProjects(); renderClaude();
   });
 });
 function isValid(d) {
@@ -770,20 +729,27 @@ document.getElementById("syncBtn").addEventListener("click", function () {
 window.addEventListener("online", function () { sync(); });
 document.addEventListener("visibilitychange", function () { sync(); });
 
-renderPosts(); renderIdeas(); renderProjects(); renderClaude(); showSync(); sync(); loadTasks();
+renderIdeas(); renderProjects(); renderClaude(); showSync(); sync(); loadTasks();
 
 // 手動更新: 読み込み直して、アプリの新しい版とタスクを取りに行く。開いていたタブは保つ
 document.getElementById("reloadBtn").addEventListener("click", function () {
-  sessionStorage.setItem("worklog-tab", document.querySelector(".tabBtn.active").dataset.tab);
+  sessionStorage.setItem("worklog-ideas", document.getElementById("tab-ideas").classList.contains("hidden") ? "" : "1");
   location.reload();
 });
-if (sessionStorage.getItem("worklog-tab")) {
-  showTab(sessionStorage.getItem("worklog-tab"));
-  sessionStorage.removeItem("worklog-tab");
-}
+if (sessionStorage.getItem("worklog-ideas")) showIdeas(true);
+sessionStorage.removeItem("worklog-ideas");
+
+// Times の書きかけが残っていたら、アイデアの欄へ移す
+(function () {
+  var old = localStorage.getItem("worklog-draft-postText");
+  if (!old) return;
+  var now = localStorage.getItem("worklog-draft-ideaText");
+  localStorage.setItem("worklog-draft-ideaText", now ? now + "\n" + old : old);
+  localStorage.removeItem("worklog-draft-postText");
+})();
 
 // 書きかけを端末に残す（更新ボタンやアプリの再起動で消えないように）
-[["postText", "postBtn"], ["ideaText", "ideaBtn"], ["ideaTags", "ideaBtn"]].forEach(function (pair) {
+[["ideaText", "ideaBtn"]].forEach(function (pair) {
   var field = document.getElementById(pair[0]), key = "worklog-draft-" + pair[0];
   field.value = localStorage.getItem(key) || "";
   field.addEventListener("input", function () { localStorage.setItem(key, field.value); });
