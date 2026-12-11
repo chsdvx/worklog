@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#000000">
 <title>Taskboard</title>
 <link rel="manifest" href="manifest.webmanifest">
@@ -12,7 +12,8 @@
 <style>
   * { box-sizing: border-box; border-radius: 0 !important; }
   body { margin: 0; font-family: sans-serif; background: #fff; color: #000; }
-  header { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 2px solid #000; }
+  header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; padding: max(12px, env(safe-area-inset-top)) 16px 12px; border-bottom: 2px solid #000; }
+  header button { white-space: nowrap; padding: 8px 10px; }
   header h1 { font-size: 20px; margin: 0; }
   button { background: #fff; color: #000; border: 1px solid #000; padding: 8px 14px; font-size: 14px; cursor: pointer; }
   button.active { background: #000; color: #fff; }
@@ -45,7 +46,10 @@
   div.thumb { display: flex; align-items: center; justify-content: center; color: #555; font-size: 12px; }
   .pri { display: flex; gap: 6px; align-items: center; }
   .pri .meta { flex: none; }
-  .pri input { flex: 1; min-width: 0; margin: 0; height: 20px; }
+  .pri select { font-size: 12px; padding: 2px 4px; border: 1px solid #000; background: #fff; color: #000; }
+  #claudeBox .brief .time { display: none; }
+  #claudeBox .brief .text { display: block; font-size: 13px; font-weight: bold; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #claudeBox .brief .meta { font-size: 11px; margin: 0; }
   .detail { margin-top: 6px; border-top: 1px solid #000; padding-top: 6px; }
   .detail .next { font-size: 13px; }
   .detail button { padding: 4px 10px; font-size: 12px; }
@@ -329,7 +333,10 @@ function goButton(i) {
 }
 // 全体・全般に割り当てたアイデアは、開けるカードで出す
 function ideaCards(box, tag) {
-  data.ideas.filter(function (i) { return i.tags.indexOf(tag) >= 0 && i.status !== 3; }).forEach(function (i) { box.appendChild(ideaPost(i)); });
+  data.ideas.filter(function (i) { return i.tags.indexOf(tag) >= 0 && i.status !== 3; }).forEach(function (i) { var card = ideaPost(i);
+    card.classList.add("brief");
+    card.querySelector(".text").textContent = i.text.trim().split("\n")[0];
+    box.appendChild(card); });
 }
 var drafts = {};
 // 描き直しても書きかけが消えないようにする
@@ -696,7 +703,7 @@ function moveCategory(cat, step, visible) {
 function runStatus() {
   var s; try { s = JSON.parse(localStorage.getItem("worklog-run")); } catch (e) {}
   if (!s) return "";
-  if (s.req) return "要求済み（PCが拾うのを待っています）";
+  if (s.req) return "要求済み " + fmt(s.req).slice(11) + "（10分以内に開始）";
   if (s.start > s.done) return "実行中（" + fmt(s.start) + " 開始）";
   if (s.done) return "前回 " + fmt(s.done) + " 完了" + (s.note ? "：" + s.note : "");
   return "";
@@ -774,13 +781,11 @@ function renderClaude() {
       x.addEventListener("click", function () { openView("task", id); });
     });
 
-    var bar = el("div", "pri"), label = el("div", "meta", "優先度 " + pri(t));
-    var range = document.createElement("input");
-    range.type = "range"; range.min = 1; range.max = 5; range.step = 1; range.value = pri(t);
-    range.addEventListener("input", function () { label.textContent = "優先度 " + range.value; });
+    var bar = el("div", "pri"), range = document.createElement("select");
+    for (var n = 5; n >= 1; n--) { var opt = el("option", null, String(n)); opt.value = n; range.appendChild(opt); }
+    range.value = pri(t);
     range.addEventListener("change", function () { c.priority[id] = +range.value; save(); range.blur(); renderClaude(); });
-    bar.appendChild(label); bar.appendChild(range);
-
+    bar.appendChild(el("div", "meta", "優先度")); bar.appendChild(range);
     info.appendChild(title); info.appendChild(meta); info.appendChild(bar);
     task.appendChild(side); task.appendChild(info);
     item.appendChild(task);
