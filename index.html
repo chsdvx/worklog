@@ -191,7 +191,16 @@ function renderDetail() {
     if (!i) { history.back(); return; }
     ideaFull(box, i);
   } else if (view.type === "answer") {
-    answerPanel(box, "task:" + view.id, taskAnswer(view.id), view.id, tagName(view.id));
+    var ans = taskAnswer(view.id);
+    answerPanel(box, "task:" + view.id, ans, view.id, tagName(view.id));
+    var rm = el("button", null, "この返事を消す");
+    rm.addEventListener("click", function () {
+      var c = claudeData();
+      if (!c.hidden) c.hidden = {};
+      c.hidden[view.id] = ans.answer || "";
+      save(); history.back();
+    });
+    var ops = el("div", "ops"); ops.appendChild(rm); box.appendChild(ops);
   } else {
     var t = cachedTasks().filter(function (x) { return x[0] === view.id; })[0];
     if (!t) { history.back(); return; }
@@ -341,6 +350,7 @@ function goButton(i) {
 // 全体・全般に割り当てたアイデアは、開けるカードで出す
 function ideaCards(box, tag) {
   var o = taskAnswer(tag);
+  if (o.answer && claudeData().hidden && claudeData().hidden[tag] === o.answer) o = {};
   if (o.answer) {
     var a = el("div", "item post brief");
     a.appendChild(el("div", "text", o.answer));
@@ -599,7 +609,9 @@ function applyStates(rows) {
       if ((r[4] || r[6]) && takeAnswer(i, r)) changed = true;
     });
   });
-  var ta = taskAnswers(), taskChanged = false;
+  var ta = taskAnswers(), taskChanged = false, live = {};
+  rows.forEach(function (r) { if (r[0] === "task") live[r[1]] = 1; });
+  Object.keys(ta).forEach(function (k) { if (!live[k]) { delete ta[k]; taskChanged = true; } });
   rows.forEach(function (r) {
     if (r[0] !== "task") return;
     var o = ta[r[1]] || {};
