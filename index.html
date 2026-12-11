@@ -65,6 +65,9 @@
   #tab-detail .tw button.undo { border: 0; background: none; color: #555; padding: 0 0 0 12px; font-size: 12px; text-decoration: underline; }
   #tab-detail .tw .ops { white-space: normal; display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
   #tab-detail > .ops { margin-top: 16px; display: flex; gap: 8px; flex-wrap: wrap; }
+  #tab-detail .tw .ops.pics { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
+  .pics button { display: flex; flex-direction: column; gap: 6px; padding: 6px; }
+  .pics img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #fff; border: 1px solid #ccc; }
 </style>
 </head>
 <body>
@@ -231,6 +234,12 @@ function generals() {
   assignable().forEach(function (t) { var k = category(t[0]); if (seen.indexOf(k) < 0) seen.push(k); });
   return seen.map(function (k) { return [k + "-general", CATEGORIES[k] + "（全般）"]; });
 }
+// 画像欄の1件。data:image か https か、<svg…> をそのまま書いたもの
+function picture(v) {
+  v = (v || "").trim();
+  if (v.indexOf("<svg") === 0) return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(v);
+  return /^(data:image\/|https:\/\/)/.test(v) ? v : "";
+}
 // 詳細画面の1件分。左に誰の発言かの丸、右に日時と中身
 function turn(box, ai, when, text) {
   var t = el("div", "tw"), body = el("div", "body"), head = el("div", "head");
@@ -253,9 +262,11 @@ function needsAnswer(key, o) { return !!o.answer && !myAnswers(key).some(functio
 function answerPanel(box, key, o, to, head) {
   if (!o.answer && !o.image) return;
   var said = turn(box, true, o.answerAt ? fmt(o.answerAt).slice(5) : "", o.answer);
-  if (/^(data:image\/|https:\/\/)/.test(o.image || "")) {
+  var pics = (o.image || "").split("|").map(picture);
+  var perChoice = !!(o.choices && o.choices.length && pics.length > 1);
+  if (!perChoice && pics[0]) {
     var img = document.createElement("img");
-    img.src = o.image; img.alt = "添付画像";
+    img.src = pics[0]; img.alt = "添付画像";
     img.style.cssText = "display:block;max-width:100%;border:1px solid #000;margin-top:8px";
     said.body.appendChild(img);
   }
@@ -269,6 +280,13 @@ function answerPanel(box, key, o, to, head) {
     o.choices.forEach(function (c) {
       var picked = mine.some(function (m) { return m.v === c && m.r.ts > (o.answerAt || 0); });
       var b = el("button", picked ? "active" : null, c);
+      var src = perChoice && pics[o.choices.indexOf(c)];
+      if (src) {
+        var pic = document.createElement("img");
+        pic.src = src; pic.alt = "";
+        b.insertBefore(pic, b.firstChild);
+        ch.classList.add("pics");
+      }
       b.addEventListener("click", function () {
         var cd = claudeData();
         cd.replies = cd.replies.filter(function (x) { return !(x.idea === key && x.kind === "answer" && !x.seen && o.choices.indexOf(x.text.replace(/^返事（[^）]*）：/, "")) >= 0); });
