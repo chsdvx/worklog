@@ -57,6 +57,14 @@
   #tab-detail { touch-action: pan-y; min-height: 80vh; }
   .clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; }
   #tab-detail .row { position: sticky; bottom: 0; background: #fff; padding: 8px 0; }
+  .tw { display: flex; gap: 10px; padding: 14px 0; border-bottom: 1px solid #ccc; }
+  .tw .who { flex: none; width: 32px; height: 32px; border-radius: 50%; border: 1px solid #000; display: flex; align-items: center; justify-content: center; font-size: 13px; }
+  .tw .who.ai { background: #000; color: #fff; }
+  .tw .body { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .tw .head { display: flex; justify-content: space-between; align-items: center; min-height: 18px; font-size: 12px; color: #555; }
+  #tab-detail .tw button.undo { border: 0; background: none; color: #555; padding: 0 0 0 12px; font-size: 12px; text-decoration: underline; }
+  #tab-detail .tw .ops { white-space: normal; display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  #tab-detail > .ops { margin-top: 16px; display: flex; gap: 8px; flex-wrap: wrap; }
 </style>
 </head>
 <body>
@@ -223,21 +231,33 @@ function generals() {
   assignable().forEach(function (t) { var k = category(t[0]); if (seen.indexOf(k) < 0) seen.push(k); });
   return seen.map(function (k) { return [k + "-general", CATEGORIES[k] + "（全般）"]; });
 }
+// 詳細画面の1件分。左に誰の発言かの丸、右に日時と中身
+function turn(box, ai, when, text) {
+  var t = el("div", "tw"), body = el("div", "body"), head = el("div", "head");
+  head.appendChild(el("span", null, when || ""));
+  body.appendChild(head);
+  if (text) body.appendChild(el("div", null, text));
+  t.appendChild(el("div", ai ? "who ai" : "who", ai ? "C" : "自"));
+  t.appendChild(body);
+  box.appendChild(t);
+  return { box: t, head: head, body: body };
+}
+function undoButton(head, onClick) {
+  var b = el("button", "undo", "取り消す");
+  b.addEventListener("click", onClick);
+  head.appendChild(b);
+}
 // Claude からの返事（文・画像・選択肢）と、本人の返し
 function myAnswers(key) { return claudeData().replies.filter(function (r) { return r.idea === key && r.kind === "answer"; }); }
 function needsAnswer(key, o) { return !!o.answer && !myAnswers(key).some(function (r) { return r.ts > (o.answerAt || 0); }); }
 function answerPanel(box, key, o, to, head) {
   if (!o.answer && !o.image) return;
-  if (o.answer) {
-    var ans = el("div", "reply", "Claude：" + o.answer);
-    ans.style.whiteSpace = "pre-wrap";
-    box.appendChild(ans);
-  }
+  var said = turn(box, true, o.answerAt ? fmt(o.answerAt).slice(5) : "", o.answer);
   if (/^(data:image\/|https:\/\/)/.test(o.image || "")) {
     var img = document.createElement("img");
     img.src = o.image; img.alt = "添付画像";
-    img.style.cssText = "display:block;max-width:100%;border:2px solid #000;margin-top:8px";
-    box.appendChild(img);
+    img.style.cssText = "display:block;max-width:100%;border:1px solid #000;margin-top:8px";
+    said.body.appendChild(img);
   }
   function reply(v) {
     claudeData().replies.push({ id: uid(), idea: key, kind: "answer", task: to, text: "返事（" + head.slice(0, 20).replace(/[\r\n）]/g, " ") + "）：" + v, ts: Date.now() });
@@ -256,18 +276,17 @@ function answerPanel(box, key, o, to, head) {
       });
       ch.appendChild(b);
     });
-    box.appendChild(ch);
+    said.body.appendChild(ch);
   }
+  // 時刻順に並べる（Claude の返事より前に送ったものは上に出る）
   mine.filter(function (m) { return !(o.choices && o.choices.indexOf(m.v) >= 0 && !m.r.seen); }).forEach(function (m) {
-    var line = el("div", "reply", "自分：" + m.v + (m.r.seen ? "　（既読）" : ""));
-    var del = el("button", null, "取り消す");
-    del.addEventListener("click", function () {
+    var p = turn(box, false, fmt(m.r.ts).slice(5) + (m.r.seen ? "　既読" : ""), m.v);
+    if (o.answerAt && m.r.ts < o.answerAt) box.insertBefore(p.box, said.box);
+    undoButton(p.head, function () {
       var c = claudeData();
       c.replies = c.replies.filter(function (x) { return x.id !== m.r.id; });
       save(); renderIdeas(); renderClaude();
     });
-    line.appendChild(document.createTextNode(" ")); line.appendChild(del);
-    box.appendChild(line);
   });
   var row = el("div", "row"), input = document.createElement("input"), send = el("button", null, "返す");
   input.type = "text"; input.placeholder = "言葉で返す";
@@ -349,13 +368,11 @@ function renderIdeas() {
   renderDetail();
 }
 function ideaFull(box, i) {
-    box.appendChild(el("div", "time", fmt(i.ts)));
-    box.appendChild(el("div", "text", i.text)).style.whiteSpace = "pre-wrap";
+    var first = turn(box, false, fmt(i.ts), i.text);
     var free = i.tags.filter(function (t) { return t !== "general" && !generals().concat(assignable()).some(function (x) { return x[0] === t; }); });
-    if (free.length) box.appendChild(el("div", "tags", free.join("、")));
+    if (free.length) first.body.appendChild(el("div", "tags", free.join("、")));
     // seen はAI側が読んだ時刻（付いているときだけ出す）
-    if (i.seen) box.appendChild(el("div", "meta", "既読 " + fmt(i.seen).slice(5)));
-    box.appendChild(el("div", "meta", "状況：" + STATUS[i.status || 0]));
+    first.body.appendChild(el("div", "meta", STATUS[i.status || 0] + (i.seen ? "　既読 " + fmt(i.seen).slice(5) : "")));
     answerPanel(box, i.id, i, ideaTarget(i), i.text);
     var ops = el("div", "ops");
     var move = assignSelect(true, function (v) {
@@ -765,16 +782,12 @@ function taskFull(detail, t) {
       answerPanel(detail, "task:" + id, taskAnswer(id), id, t[1]);
       notes.forEach(function (n) { detail.appendChild(ideaPost(n)); });
       mine.filter(function (r) { return r.kind !== "answer"; }).forEach(function (r) {
-        var line = el("div", "reply", fmt(r.ts).slice(5) + "　" + r.text + (r.seen ? "　（既読）" : ""));
-        var del = el("button", null, "削除");
-        del.addEventListener("click", function () {
+        var p = turn(detail, false, fmt(r.ts).slice(5) + (r.seen ? "　既読" : ""), r.text);
+        undoButton(p.head, function () {
           if (!confirm("この返信を削除しますか？")) return;
           c.replies = c.replies.filter(function (x) { return x.id !== r.id; });
           save(); renderClaude();
         });
-        line.appendChild(document.createTextNode(" "));
-        line.appendChild(del);
-        detail.appendChild(line);
       });
       var row = el("div", "row"), input = document.createElement("input"), send = el("button", null, "返信");
       input.type = "text"; input.placeholder = "返信を残す";
