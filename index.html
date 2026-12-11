@@ -87,10 +87,6 @@
 
   <section id="tab-progress">
     <div id="claudeBox"></div>
-    <div class="row" style="margin-top:0">
-      <input type="text" id="projTitle" placeholder="動画タイトル">
-      <button id="projBtn">追加</button>
-    </div>
     <div id="projList"></div>
   </section>
 
@@ -433,13 +429,6 @@ function ideaFull(box, i) {
     box.appendChild(ops);
 }
 
-document.getElementById("projBtn").addEventListener("click", function () {
-  var t = document.getElementById("projTitle").value.trim();
-  if (!t) return;
-  data.projects.unshift({ id: uid(), title: t, stage: 0, next: "", ts: Date.now() });
-  document.getElementById("projTitle").value = "";
-  save(); renderProjects();
-});
 function renderProjects() {
   var list = document.getElementById("projList");
   list.innerHTML = "";
@@ -487,9 +476,27 @@ document.getElementById("exportBtn").addEventListener("click", function () {
   data.posts.slice().reverse().forEach(function (p) {
     lines.push(fmt(p.ts) + " " + p.text);
   });
+  // Claude の返事と自分の返し・依頼を、古い順に字下げして付ける
+  var replies = claudeData().replies, tasks = cachedTasks();
+  function thread(o, mine) {
+    var list = mine.map(function (r) { return { ts: r.ts, line: "  自分 " + fmt(r.ts) + " " + r.text.replace(/^返事（[^）]*）：/, "") }; });
+    if (o.answer) list.push({ ts: o.answerAt || 0, line: "  Claude " + (o.answerAt ? fmt(o.answerAt) + " " : "") + o.answer });
+    list.sort(function (a, b) { return a.ts - b.ts; }).forEach(function (x) { lines.push(x.line.replace(/\n/g, "\n    ")); });
+  }
   lines.push("", "# アイデア");
   data.ideas.forEach(function (i) {
     lines.push(fmt(i.ts) + " " + i.text + (i.tags.length ? " " + i.tags.map(function (t) { return "#" + t; }).join(" ") : ""));
+    thread(i, replies.filter(function (r) { return r.idea === i.id; }));
+  });
+  lines.push("", "# タスクのやり取り");
+  var ids = tasks.map(function (t) { return t[0]; });
+  replies.forEach(function (r) { if (!r.idea && ids.indexOf(r.task) < 0) ids.push(r.task); });
+  ids.forEach(function (id) {
+    var o = taskAnswer(id), mine = replies.filter(function (r) { return r.task === id && (!r.idea || r.idea === "task:" + id); });
+    if (!o.answer && !mine.length) return;
+    var t = tasks.filter(function (x) { return x[0] === id; })[0];
+    lines.push(t ? t[1] : tagName(id));
+    thread(o, mine);
   });
   lines.push("", "# 進捗");
   data.projects.forEach(function (p) {
