@@ -60,7 +60,8 @@
   .post { cursor: pointer; }
   #tab-detail { touch-action: pan-y; min-height: 80vh; }
   .clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; }
-  #tab-detail .row { position: sticky; bottom: 0; background: #fff; padding: 8px 0; }
+  #tab-detail .row { background: #fff; padding: 8px 0; }
+  #tab-detail .row.stick { position: sticky; bottom: 0; }
   .tw { display: flex; gap: 10px; padding: 14px 0; border-bottom: 1px solid #ccc; }
   .tw .who { flex: none; width: 32px; height: 32px; border-radius: 50%; border: 1px solid #000; display: flex; align-items: center; justify-content: center; font-size: 13px; }
   .tw .who.ai { background: #000; color: #fff; }
@@ -206,6 +207,9 @@ function renderDetail() {
     if (!t) { history.back(); return; }
     taskFull(box, t);
   }
+  // 画面下に固定するのは最後の入力欄だけ（複数あると重なる）
+  var rows = box.querySelectorAll(":scope > .row");
+  if (rows.length) rows[rows.length - 1].classList.add("stick");
 }
 // 一覧に出す短い形
 function ideaPost(i) {
