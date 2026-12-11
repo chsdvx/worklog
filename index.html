@@ -263,9 +263,10 @@ function undoButton(head, onClick) {
 // Claude からの返事（文・画像・選択肢）と、本人の返し
 function myAnswers(key) { return claudeData().replies.filter(function (r) { return r.idea === key && r.kind === "answer"; }); }
 function needsAnswer(key, o) { return !!o.answer && !myAnswers(key).some(function (r) { return r.ts > (o.answerAt || 0); }); }
-function answerPanel(box, key, o, to, head) {
-  if (!o.answer && !o.image) return;
-  var said = turn(box, true, o.answerAt ? fmt(o.answerAt).slice(5) : "", o.answer);
+function answerPanel(box, key, o, to, head, always) {
+  var has = !!(o.answer || o.image);
+  if (!has && !always) return;
+  var said = has ? turn(box, true, o.answerAt ? fmt(o.answerAt).slice(5) : "", o.answer) : null;
   var pics = (o.image || "").split("|").map(picture);
   var perChoice = !!(o.choices && o.choices.length && pics.length > 1);
   if (!perChoice && pics[0]) {
@@ -303,7 +304,7 @@ function answerPanel(box, key, o, to, head) {
   // 時刻順に並べる（Claude の返事より前に送ったものは上に出る）
   mine.filter(function (m) { return !(o.choices && o.choices.indexOf(m.v) >= 0 && !m.r.seen); }).forEach(function (m) {
     var p = turn(box, false, fmt(m.r.ts).slice(5) + (m.r.seen ? "　既読" : ""), m.v);
-    if (o.answerAt && m.r.ts < o.answerAt) box.insertBefore(p.box, said.box);
+    if (said && o.answerAt && m.r.ts < o.answerAt) box.insertBefore(p.box, said.box);
     undoButton(p.head, function () {
       var c = claudeData();
       c.replies = c.replies.filter(function (x) { return x.id !== m.r.id; });
@@ -311,13 +312,17 @@ function answerPanel(box, key, o, to, head) {
     });
   });
   var row = el("div", "row"), input = document.createElement("input"), send = el("button", null, "返す");
-  input.type = "text"; input.placeholder = "言葉で返す";
+  input.type = "text"; input.placeholder = has ? "言葉で返す" : "追記する"; onEnter(input, send);
   keepDraft(input, "a:" + key);
   send.addEventListener("click", function () { var v = input.value.trim(); if (v) { delete drafts["a:" + key]; send.blur(); reply(v); } });
   row.appendChild(input); row.appendChild(send); box.appendChild(row);
 }
 function ideaTarget(i) { return i.tags.filter(function (x) { return /-|^general$/.test(x); })[0] || "general"; }
 // 「進めて」: 返信として指示を残す。押し直すと取り消し
+function withdraw(id) {
+  var c = claudeData();
+  c.replies = c.replies.filter(function (r) { return r.idea !== id || r.seen; });
+}
 function goButton(i) {
   var asked = claudeData().replies.filter(function (r) { return r.idea === i.id && r.kind !== "answer"; })[0];
   var go = el("button", asked ? "active" : null, asked ? "依頼済み（取り消す）" : "進めて");
@@ -339,6 +344,9 @@ function ideaCards(box, tag) {
     box.appendChild(card); });
 }
 var drafts = {};
+function onEnter(input, button) {
+  input.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) button.click(); });
+}
 // 描き直しても書きかけが消えないようにする
 function keepDraft(input, key) { input.value = drafts[key] || ""; input.addEventListener("input", function () { drafts[key] = input.value; }); }
 function assignSelect(newCard, onPick, tags) {
@@ -398,7 +406,7 @@ function ideaFull(box, i) {
     if (free.length) first.body.appendChild(el("div", "tags", free.join("、")));
     // seen はAI側が読んだ時刻（付いているときだけ出す）
     first.body.appendChild(el("div", "meta", STATUS[i.status || 0] + (i.seen ? "　既読 " + fmt(i.seen).slice(5) : "")));
-    answerPanel(box, i.id, i, ideaTarget(i), i.text);
+    answerPanel(box, i.id, i, ideaTarget(i), i.text, i.status !== 3);
     var ops = el("div", "ops");
     var move = assignSelect(true, function (v) {
       if (v === "new") {
@@ -411,10 +419,11 @@ function ideaFull(box, i) {
     del.addEventListener("click", function () {
       if (!confirm("このアイデアを削除しますか？")) return;
       data.ideas = data.ideas.filter(function (x) { return x.id !== i.id; });
+      withdraw(i.id);
       save(); renderIdeas(); renderClaude();
     });
     var stop = el("button", null, i.status === 3 ? "中止を取り消す" : "中止する");
-    stop.addEventListener("click", function () { i.status = i.status === 3 ? 0 : 3; save(); renderIdeas(); });
+    stop.addEventListener("click", function () { i.status = i.status === 3 ? 0 : 3; if (i.status === 3) withdraw(i.id); save(); renderIdeas(); });
     var go = goButton(i);
     if (go) ops.appendChild(go);
     ops.appendChild(move); ops.appendChild(stop); ops.appendChild(del);
@@ -813,7 +822,7 @@ function taskFull(detail, t) {
         });
       });
       var row = el("div", "row"), input = document.createElement("input"), send = el("button", null, "返信");
-      input.type = "text"; input.placeholder = "返信を残す";
+      input.type = "text"; input.placeholder = "返信を残す"; onEnter(input, send);
       keepDraft(input, "t:" + id);
       send.addEventListener("click", function () {
         var v = input.value.trim();
@@ -901,7 +910,7 @@ document.getElementById("syncBtn").addEventListener("click", function () {
   loadTasks();
 });
 window.addEventListener("online", function () { sync(); });
-document.addEventListener("visibilitychange", function () { sync(); });
+document.addEventListener("visibilitychange", function () { sync(); if (!document.hidden) loadTasks(); });
 
 renderIdeas(); renderProjects(); renderClaude(); showSync(); sync(); loadTasks();
 
