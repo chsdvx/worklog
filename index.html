@@ -239,7 +239,11 @@ function generals() {
 // 画像欄の1件。data:image か https か、<svg…> をそのまま書いたもの
 function picture(v) {
   v = (v || "").trim();
-  if (v.indexOf("<svg") === 0) return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(v);
+  if (v.indexOf("<svg") === 0) {
+    // xmlns が無いと画像として読めないので補う
+    if (!/^<svg[^>]*\sxmlns\s*=/.test(v)) v = v.replace("<svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"");
+    return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(v);
+  }
   return /^(data:image\/|https:\/\/)/.test(v) ? v : "";
 }
 // 詳細画面の1件分。左に誰の発言かの丸、右に日時と中身
