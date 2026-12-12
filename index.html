@@ -285,7 +285,9 @@ function undoButton(head, onClick) {
 }
 // Claude からの返事（文・画像・選択肢）と、本人の返し
 function myAnswers(key) { return claudeData().replies.filter(function (r) { return r.idea === key && r.kind === "answer"; }); }
-function needsAnswer(key, o) { return !!o.answer && !myAnswers(key).some(function (r) { return r.ts > (o.answerAt || 0); }); }
+// 返事待ち＝選択肢がある、または文が質問・依頼で終わるときだけ。「終了にしました」などの報告は待たない
+function asksSomething(o) { return !!o.answer && ((o.choices && o.choices.length > 0) || /[？?]\s*$|ですか。?\s*$|ください。?\s*$|教えて|選んで/.test(o.answer)); }
+function needsAnswer(key, o) { return asksSomething(o) && !myAnswers(key).some(function (r) { return r.ts > (o.answerAt || 0); }); }
 function answerPanel(box, key, o, to, head, always) {
   var has = !!(o.answer || o.image);
   if (!has && !always) return;
