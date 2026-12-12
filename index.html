@@ -92,8 +92,8 @@
   </section>
 
   <section id="tab-ideas" class="hidden">
-    <textarea id="ideaText" rows="3" placeholder="アイデアのメモ"></textarea>
-    <div class="row">
+    <div class="row" style="align-items:flex-end;margin-top:0">
+      <textarea id="ideaText" rows="3" placeholder="アイデアのメモ" style="flex:1;min-width:0"></textarea>
       <button id="ideaBtn">追加</button>
     </div>
     <div id="tagFilter" class="row" style="flex-wrap:wrap"></div>
@@ -396,30 +396,28 @@ function assignTag(tags, id) {
 function tagName(t) {
   if (t === "general") return "全体";
   var hit = generals().concat(assignable()).filter(function (x) { return x[0] === t; })[0];
-  return hit ? hit[1] : t;
+  if (hit) return hit[1];
+  var g = /^(\w+)-general$/.exec(t);
+  return g && CATEGORIES[g[1]] ? CATEGORIES[g[1]] + "（全般）" : t;
 }
 function renderIdeas() {
+  // 絞り込みは1行（割当先と状況の選択欄）。ボタンを並べると場所を取るため
   var f = document.getElementById("tagFilter");
   f.innerHTML = "";
-  allTags().forEach(function (t) {
-    var b = el("button", t === activeTag ? "active" : null, tagName(t));
-    b.addEventListener("click", function () {
-      activeTag = (activeTag === t) ? "" : t;
-      renderIdeas();
-    });
-    f.appendChild(b);
-  });
-  // 状況でしぼる（押し直すと全部）
-  var sf = el("div", "ops");
-  sf.style.width = "100%";
+  f.style.flexWrap = "nowrap";
+  var tagSel = document.createElement("select"), stSel = document.createElement("select");
+  function opt(sel, v, text) { var o = document.createElement("option"); o.value = v; o.textContent = text; sel.appendChild(o); }
+  opt(tagSel, "", "割当先：すべて");
+  allTags().forEach(function (t) { opt(tagSel, t, tagName(t)); });
+  tagSel.value = activeTag;
+  opt(stSel, "", "状況：すべて");
   STATUS.forEach(function (s, n) {
-    var count = data.ideas.filter(function (i) { return (i.status || 0) === n; }).length;
-    var b = el("button", activeStatus === n ? "active" : null, s + " " + count);
-    b.addEventListener("click", function () { activeStatus = activeStatus === n ? "" : n; renderIdeas(); });
-    sf.appendChild(b);
+    opt(stSel, String(n), s + " " + data.ideas.filter(function (i) { return (i.status || 0) === n; }).length);
   });
-  f.appendChild(sf);
-  var list = document.getElementById("ideaList");
+  stSel.value = activeStatus === "" ? "" : String(activeStatus);
+  [tagSel, stSel].forEach(function (s) { s.style.cssText = "flex:1;min-width:0;padding:8px;font-size:14px;border:1px solid #000;background:#fff;color:#000"; f.appendChild(s); });
+  tagSel.addEventListener("change", function () { activeTag = tagSel.value; renderIdeas(); });
+  stSel.addEventListener("change", function () { activeStatus = stSel.value === "" ? "" : +stSel.value; renderIdeas(); });  var list = document.getElementById("ideaList");
   list.innerHTML = "";
   data.ideas.filter(function (i) {
     return (!activeTag || i.tags.indexOf(activeTag) >= 0) && (activeStatus === "" || (i.status || 0) === activeStatus);
