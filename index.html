@@ -47,6 +47,12 @@
   .cmdrow input { flex: 1; min-width: 0; font-size: 16px; padding: 6px; }
   .child { display: flex; justify-content: space-between; gap: 8px; padding: 8px 10px; border-top: 1px dashed #000; font-size: 13px; }
   .child .wait { font-size: 11px; white-space: nowrap; }
+  .waitbox { border: 2px solid #000; margin: 10px 0 14px; }
+  .waitbox .wh { font-weight: bold; padding: 8px 10px; }
+  .waitbox .wr { display: block; padding: 8px 10px; border-top: 1px dashed #000; font-size: 13px; cursor: pointer; }
+  .waitbox .wr b { display: block; font-size: 14px; }
+  .waitbox .wr span { display: block; font-size: 12px; color: #333; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .waitbox.none { border: 1px solid #000; padding: 8px 10px; font-size: 13px; color: #333; }
   .info .now { font-size: 12px; line-height: 1.4; color: #333; margin: 2px 0 4px; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
   .thumb { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: #eee; border: 1px solid #000; }
   div.thumb { display: flex; align-items: center; justify-content: center; color: #555; font-size: 12px; }
@@ -336,8 +342,8 @@ function answerPanel(box, key, o, to, head, always) {
       save(); renderIdeas(); renderClaude();
     });
   });
-  var row = el("div", "row"), input = document.createElement("input"), send = el("button", null, "返す");
-  input.type = "text"; input.placeholder = has ? "言葉で返す" : "追記する"; onEnter(input, send);
+  var row = el("div", "row"), input = document.createElement("input"), send = el("button", null, "送る");
+  input.type = "text"; input.placeholder = asksSomething(o) ? "言葉で返す" : (key.indexOf("task:") === 0 ? "指示を書く" : "追記する"); onEnter(input, send);
   keepDraft(input, "a:" + key);
   send.addEventListener("click", function () { var v = input.value.trim(); if (v) { delete drafts["a:" + key]; saveDrafts(); send.blur(); reply(v); } });
   row.appendChild(input); row.appendChild(send); box.appendChild(row);
@@ -810,6 +816,7 @@ function renderClaude() {
   box.appendChild(el("h2", null, "Claudeのタスク"));
   box.appendChild(el("div", "meta", "更新 " + tasks[0][5]));
   box.appendChild(runRow());
+  var waitBox = el("div", "waitbox"); box.appendChild(waitBox);
   ideaCards(box, "general");
   function pri(t) { return c.priority[t[0]] || 3; }
   var order = categoryOrder(), shown = "", closed = closedCategories();
@@ -817,6 +824,28 @@ function renderClaude() {
   var ids = tasks.map(function (t) { return t[0]; });
   function parentOf(id) { var best = ""; ids.forEach(function (p) { if (p !== id && id.indexOf(p + "-") === 0 && p.length > best.length) best = p; }); return best; }
   function waiting(id) { return needsAnswer("task:" + id, taskAnswer(id)) || data.ideas.some(function (n) { return n.tags.indexOf(id) >= 0 && needsAnswer(n.id, n); }); }
+  // 送った指示・返事の状態: 送信済み → 既読。Claudeが返事を返したら出さない
+  function sendState(id) {
+    var rs = c.replies.filter(function (r) { return r.task === id; }).sort(function (a, b) { return a.ts - b.ts; });
+    var last = rs[rs.length - 1];
+    if (!last) return "";
+    var ans = taskAnswer(id);
+    if (last.seen && ans.answerAt && ans.answerAt > last.ts) return "";
+    if (last.seen && Date.now() - last.seen > 3 * 86400000) return "";
+    return last.seen ? "✓既読" : "↗送信済み";
+  }
+  // 画面の一番上: 自分の返事を待っているタスク（子タスクも1件ずつ）
+  var waits = tasks.filter(function (t) { return waiting(t[0]); });
+  if (waits.length) {
+    waitBox.appendChild(el("div", "wh", "● あなたの返事待ち " + waits.length + "件"));
+    waits.forEach(function (t) {
+      var r = el("div", "wr");
+      r.appendChild(el("b", null, t[1]));
+      r.appendChild(el("span", null, (taskAnswer(t[0]).answer || "").replace(/\s+/g, " ")));
+      r.addEventListener("click", function () { openView("task", t[0]); });
+      waitBox.appendChild(r);
+    });
+  } else { waitBox.className = "waitbox none"; waitBox.textContent = "返事待ちはありません"; }
   var kids = {};
   tasks.forEach(function (t) { var p = parentOf(t[0]); if (p) (kids[p] = kids[p] || []).push(t); });
   tasks = tasks.filter(function (t) { return !parentOf(t[0]); });
@@ -858,7 +887,7 @@ function renderClaude() {
     addThumb(side, id, CATEGORIES[cat]);
     var title = el("div", "text", t[1]);
     var sub = kids[id] || [];
-    var meta = el("div", "meta", "■■■■■".slice(0, stage) + "□□□□□".slice(0, 5 - stage) + (waiting(id) || sub.some(function (k) { return waiting(k[0]); }) ? "　● 返事待ち" : ""));
+    var meta = el("div", "meta", "■■■■■".slice(0, stage) + "□□□□□".slice(0, 5 - stage) + (waiting(id) || sub.some(function (k) { return waiting(k[0]); }) ? "　● 返事待ち" : (sendState(id) ? "　" + sendState(id) : "")));
     var now = el("div", "now", t[3] || "");
     [side, title, now, meta].forEach(function (x) {
       x.addEventListener("click", function () { openView("task", id); });
@@ -874,13 +903,13 @@ function renderClaude() {
     bar.appendChild(cmd);
     var cmdRow = el("div", "row cmdrow"), cmdIn = document.createElement("input"), cmdSend = el("button", null, "送る");
     cmdIn.type = "text"; cmdIn.placeholder = "このタスクへの指示"; onEnter(cmdIn, cmdSend);
-    keepDraft(cmdIn, "c:" + id);
+    keepDraft(cmdIn, "a:task:" + id);
     cmdRow.appendChild(cmdIn); cmdRow.appendChild(cmdSend);
     cmdRow.style.display = openCmd === id ? "flex" : "none";
     cmd.addEventListener("click", function () { openCmd = openCmd === id ? "" : id; cmdRow.style.display = openCmd === id ? "flex" : "none"; if (openCmd === id) cmdIn.focus(); });
     cmdSend.addEventListener("click", function () {
       var v = cmdIn.value.trim(); if (!v) return;
-      delete drafts["c:" + id]; saveDrafts(); openCmd = "";
+      delete drafts["a:task:" + id]; saveDrafts(); openCmd = "";
       c.replies.push({ id: uid(), idea: "task:" + id, kind: "answer", task: id, text: "返事（" + t[1].slice(0, 20).replace(/[\r\n）]/g, " ") + "）：" + v, ts: Date.now() });
       save(); renderClaude();
     });
@@ -890,7 +919,7 @@ function renderClaude() {
     sub.forEach(function (k) {
       var row = el("div", "child"), w = waiting(k[0]);
       row.appendChild(el("span", null, "└ " + k[1].replace(/^.*?(画面|案|部|章)/, "$1").slice(0, 26)));
-      row.appendChild(el("span", w ? "wait" : "meta", w ? "● 返事待ち" : "確認"));
+      row.appendChild(el("span", w ? "wait" : "meta", w ? "● 返事待ち" : (sendState(k[0]) || "確認")));
       row.addEventListener("click", function () { openView("task", k[0]); });
       item.appendChild(row);
     });
@@ -908,8 +937,8 @@ function taskFull(detail, t) {
       detail.appendChild(el("div", "next", t[3]));
       detail.appendChild(el("div", "meta", Math.round(+t[4] / 10000).toLocaleString() + "万トークン" + (mine.length ? "　返信" + mine.length : "") + (notes.length ? "　メモ" + notes.length : "")));
       detail.appendChild(thumbButtons(id));
-      answerPanel(detail, "task:" + id, taskAnswer(id), id, t[1]);
       notes.forEach(function (n) { detail.appendChild(ideaPost(n)); });
+      // 以前の「返信を残す」で送ったものは、そのまま履歴に出す
       mine.filter(function (r) { return r.kind !== "answer"; }).forEach(function (r) {
         var p = turn(detail, false, fmt(r.ts).slice(5) + (r.seen ? "　既読" : ""), r.text);
         undoButton(p.head, function () {
@@ -918,18 +947,8 @@ function taskFull(detail, t) {
           save(); renderClaude();
         });
       });
-      var row = el("div", "row"), input = document.createElement("input"), send = el("button", null, "返信");
-      input.type = "text"; input.placeholder = "返信を残す"; onEnter(input, send);
-      keepDraft(input, "t:" + id);
-      send.addEventListener("click", function () {
-        var v = input.value.trim();
-        if (!v) return;
-        delete drafts["t:" + id]; saveDrafts();
-        c.replies.push({ id: uid(), task: id, text: v, ts: Date.now() });
-        save(); send.blur(); renderClaude();
-      });
-      row.appendChild(input); row.appendChild(send);
-      detail.appendChild(row);
+      // 入力欄は1つだけ。質問があればその返事、なければ指示として送る
+      answerPanel(detail, "task:" + id, taskAnswer(id), id, t[1], true);
 }
 
 // ---- Googleドライブへの同期。送り先と合言葉はこの端末にだけ保存する ----
