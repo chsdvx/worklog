@@ -47,6 +47,10 @@
   .cmdrow input { flex: 1; min-width: 0; font-size: 16px; padding: 6px; }
   .child { display: flex; justify-content: space-between; gap: 8px; padding: 8px 10px; border-top: 1px dashed #000; font-size: 13px; }
   .child .wait { font-size: 11px; white-space: nowrap; }
+  .info .now.mine { font-weight: bold; color: #000; }
+  .child.fin { color: #777; }
+  .donelist { border: 1px solid #000; margin-bottom: 20px; }
+  .donelist .child:first-child { border-top: 0; }
   .waitbox { border: 2px solid #000; margin: 10px 0 14px; }
   .waitbox .wh { font-weight: bold; padding: 8px 10px; }
   .waitbox .wr { display: block; padding: 8px 10px; border-top: 1px dashed #000; font-size: 13px; cursor: pointer; }
@@ -822,6 +826,12 @@ function runRow() {
   return row;
 }
 var openCmd = "";
+// 状況の文は「現状／次：誰が何をする」の形。次の1手が書いてあれば、カードにはそれを出す
+function splitStatus(s) {
+  s = s || "";
+  var i = s.indexOf("／次：");
+  return i < 0 ? { now: s, next: "" } : { now: s.slice(0, i), next: s.slice(i + 3) };
+}
 function renderClaude() {
   var box = document.getElementById("claudeBox"), tasks = cachedTasks(), c = claudeData();
   box.textContent = "";
@@ -854,7 +864,7 @@ function renderClaude() {
     return last.seen ? "✓既読" : "↗送信済み";
   }
   // 画面の一番上: 自分の返事を待っているタスク（子タスクも1件ずつ）
-  var waits = tasks.filter(function (t) { return waiting(t[0]); });
+  var waits = tasks.filter(function (t) { return +t[2] !== 5 && waiting(t[0]); });
   if (waits.length) {
     waitBox.appendChild(el("div", "wh", "● あなたの返事待ち " + waits.length + "件"));
     waits.forEach(function (t) {
@@ -868,6 +878,9 @@ function renderClaude() {
   var kids = {};
   tasks.forEach(function (t) { var p = parentOf(t[0]); if (p) (kids[p] = kids[p] || []).push(t); });
   tasks = tasks.filter(function (t) { return !parentOf(t[0]); });
+  // 終了（段階5）したタスクは一覧から外し、末尾の「終了したタスク」にまとめる
+  var doneTop = tasks.filter(function (t) { return +t[2] === 5; });
+  tasks = tasks.filter(function (t) { return +t[2] !== 5; });
   var counts = {};
   tasks.forEach(function (t) { counts[category(t[0])] = (counts[category(t[0])] || 0) + 1; });
   var visible = order.filter(function (k) { return counts[k]; });
@@ -906,8 +919,9 @@ function renderClaude() {
     addThumb(side, id, CATEGORIES[cat]);
     var title = el("div", "text", t[1]);
     var sub = kids[id] || [];
-    var meta = el("div", "meta", "■■■■■".slice(0, stage) + "□□□□□".slice(0, 5 - stage) + (waiting(id) || sub.some(function (k) { return waiting(k[0]); }) ? "　● 返事待ち" : (sendState(id) ? "　" + sendState(id) : "")));
-    var now = el("div", "now", t[3] || "");
+    var meta = el("div", "meta", "■■■■■".slice(0, stage) + "□□□□□".slice(0, 5 - stage) + (waiting(id) || sub.some(function (k) { return +k[2] !== 5 && waiting(k[0]); }) ? "　● 返事待ち" : (sendState(id) ? "　" + sendState(id) : "")));
+    var sp = splitStatus(t[3]), hasNext = sp.next && sp.next !== "なし";
+    var now = el("div", /^あなた/.test(sp.next) ? "now mine" : "now", hasNext ? "▶ " + sp.next : sp.now);
     [side, title, now, meta].forEach(function (x) {
       x.addEventListener("click", function () { openView("task", id); });
     });
@@ -936,15 +950,31 @@ function renderClaude() {
     task.appendChild(side); task.appendChild(info);
     item.appendChild(task);
     sub.forEach(function (k) {
-      var row = el("div", "child"), w = waiting(k[0]);
+      var fin = +k[2] === 5, row = el("div", fin ? "child fin" : "child"), w = !fin && waiting(k[0]);
       row.appendChild(el("span", null, "└ " + k[1].replace(/^.*?(画面|案|部|章)/, "$1").slice(0, 26)));
-      row.appendChild(el("span", w ? "wait" : "meta", w ? "● 返事待ち" : (sendState(k[0]) || "確認")));
+      row.appendChild(el("span", w ? "wait" : "meta", fin ? "終了" : w ? "● 返事待ち" : (sendState(k[0]) || "確認")));
       row.addEventListener("click", function () { openView("task", k[0]); });
       item.appendChild(row);
     });
 
     box.appendChild(item);
   });
+  if (doneTop.length) {
+    var dbtn = el("button", "histbtn", "終了したタスク " + doneTop.length + "件 ▸"), dlist = el("div", "donelist");
+    dlist.style.display = "none";
+    doneTop.forEach(function (t) {
+      var r = el("div", "child fin");
+      r.appendChild(el("span", null, t[1])); r.appendChild(el("span", "meta", "終了"));
+      r.addEventListener("click", function () { openView("task", t[0]); });
+      dlist.appendChild(r);
+    });
+    dbtn.addEventListener("click", function () {
+      var on = dlist.style.display === "none";
+      dlist.style.display = on ? "" : "none";
+      dbtn.textContent = "終了したタスク " + doneTop.length + "件 " + (on ? "▾" : "▸");
+    });
+    box.appendChild(dbtn); box.appendChild(dlist);
+  }
   renderDetail();
 }
 
@@ -956,7 +986,9 @@ function taskFull(detail, t) {
   var noteIds = notes.map(function (n) { return n.id; });
   var stage = Math.max(0, Math.min(5, +t[2] || 0));
   detail.appendChild(el("div", "text", t[1]));
-  if (t[3]) detail.appendChild(el("div", "next", t[3]));
+  var sp = splitStatus(t[3]);
+  if (sp.next) { var nx = el("div", "next", "▶ 次：" + sp.next); nx.style.fontWeight = "bold"; detail.appendChild(nx); }
+  if (sp.now) detail.appendChild(el("div", "next", "現状：" + sp.now));
   detail.appendChild(el("div", "meta", "■■■■■".slice(0, stage) + "□□□□□".slice(0, 5 - stage) + "　" + Math.round(+t[4] / 10000).toLocaleString() + "万トークン"));
 
   // 出来事を集める
