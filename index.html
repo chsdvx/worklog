@@ -45,7 +45,9 @@
   .pri .cmd { margin-left: auto; padding: 4px 10px; font-size: 12px; }
   .cmdrow { display: none; margin-top: 6px; gap: 6px; }
   .cmdrow input { flex: 1; min-width: 0; font-size: 16px; padding: 6px; }
-  .info .now { font-size: 12px; line-height: 1.4; color: #333; margin: 2px 0 4px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .child { display: flex; justify-content: space-between; gap: 8px; padding: 8px 10px; border-top: 1px dashed #000; font-size: 13px; }
+  .child .wait { font-size: 11px; white-space: nowrap; }
+  .info .now { font-size: 12px; line-height: 1.4; color: #333; margin: 2px 0 4px; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
   .thumb { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: #eee; border: 1px solid #000; }
   div.thumb { display: flex; align-items: center; justify-content: center; color: #555; font-size: 12px; }
   .pri { display: flex; gap: 6px; align-items: center; }
@@ -809,6 +811,13 @@ function renderClaude() {
   ideaCards(box, "general");
   function pri(t) { return c.priority[t[0]] || 3; }
   var order = categoryOrder(), shown = "", closed = closedCategories();
+  // 親id-○ の形の子タスクは、親のカードの中に入れる（一覧に独立して出さない）
+  var ids = tasks.map(function (t) { return t[0]; });
+  function parentOf(id) { var best = ""; ids.forEach(function (p) { if (p !== id && id.indexOf(p + "-") === 0 && p.length > best.length) best = p; }); return best; }
+  function waiting(id) { return needsAnswer("task:" + id, taskAnswer(id)) || data.ideas.some(function (n) { return n.tags.indexOf(id) >= 0 && needsAnswer(n.id, n); }); }
+  var kids = {};
+  tasks.forEach(function (t) { var p = parentOf(t[0]); if (p) (kids[p] = kids[p] || []).push(t); });
+  tasks = tasks.filter(function (t) { return !parentOf(t[0]); });
   var counts = {};
   tasks.forEach(function (t) { counts[category(t[0])] = (counts[category(t[0])] || 0) + 1; });
   var visible = order.filter(function (k) { return counts[k]; });
@@ -846,7 +855,8 @@ function renderClaude() {
     var task = el("div", "task"), side = el("div", "side"), info = el("div", "info");
     addThumb(side, id, CATEGORIES[cat]);
     var title = el("div", "text", t[1]);
-    var meta = el("div", "meta", "■■■■■".slice(0, stage) + "□□□□□".slice(0, 5 - stage) + "　" + Math.round(+t[4] / 10000).toLocaleString() + "万トークン" + (mine.length ? "　返信" + mine.length : "") + (notes.length ? "　メモ" + notes.length : "") + (needsAnswer("task:" + id, taskAnswer(id)) || notes.some(function (n) { return needsAnswer(n.id, n); }) ? "　● 返事待ち" : ""));
+    var sub = kids[id] || [];
+    var meta = el("div", "meta", "■■■■■".slice(0, stage) + "□□□□□".slice(0, 5 - stage) + (waiting(id) || sub.some(function (k) { return waiting(k[0]); }) ? "　● 返事待ち" : ""));
     var now = el("div", "now", t[3] || "");
     [side, title, now, meta].forEach(function (x) {
       x.addEventListener("click", function () { openView("task", id); });
@@ -875,6 +885,13 @@ function renderClaude() {
     info.appendChild(title); if (t[3]) info.appendChild(now); info.appendChild(meta); info.appendChild(bar); info.appendChild(cmdRow);
     task.appendChild(side); task.appendChild(info);
     item.appendChild(task);
+    sub.forEach(function (k) {
+      var row = el("div", "child"), w = waiting(k[0]);
+      row.appendChild(el("span", null, "└ " + k[1].replace(/^.*?(画面|案|部|章)/, "$1").slice(0, 26)));
+      row.appendChild(el("span", w ? "wait" : "meta", w ? "● 返事待ち" : "確認"));
+      row.addEventListener("click", function () { openView("task", k[0]); });
+      item.appendChild(row);
+    });
 
     box.appendChild(item);
   });
@@ -887,6 +904,7 @@ function taskFull(detail, t) {
   var notes = data.ideas.filter(function (i) { return i.tags.indexOf(id) >= 0; });
       detail.appendChild(el("div", "text", t[1]));
       detail.appendChild(el("div", "next", t[3]));
+      detail.appendChild(el("div", "meta", Math.round(+t[4] / 10000).toLocaleString() + "万トークン" + (mine.length ? "　返信" + mine.length : "") + (notes.length ? "　メモ" + notes.length : "")));
       detail.appendChild(thumbButtons(id));
       answerPanel(detail, "task:" + id, taskAnswer(id), id, t[1]);
       notes.forEach(function (n) { detail.appendChild(ideaPost(n)); });
