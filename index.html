@@ -652,10 +652,13 @@ function applyStates(rows) {
   var ta = taskAnswers(), taskChanged = false, live = {};
   rows.forEach(function (r) { if (r[0] === "task") live[r[1]] = 1; });
   Object.keys(ta).forEach(function (k) { if (!live[k]) { delete ta[k]; taskChanged = true; } });
-  rows.forEach(function (r) {
-    if (r[0] !== "task") return;
-    var o = ta[r[1]] || {};
-    if (takeAnswer(o, r)) { ta[r[1]] = o; taskChanged = true; }
+  // 同じタスクの行が複数あるときは、いちばん下（新しい）の1行だけを使う。
+  // 順に上書きすると、同期のたびに「返事の時刻」が今に変わり、古い返事が新しく見えてしまう
+  var lastRow = {};
+  rows.forEach(function (r) { if (r[0] === "task") lastRow[r[1]] = r; });
+  Object.keys(lastRow).forEach(function (id) {
+    var o = ta[id] || {};
+    if (takeAnswer(o, lastRow[id])) { ta[id] = o; taskChanged = true; }
   });
   if (taskChanged) { localStorage.setItem("worklog-taskans", JSON.stringify(ta)); renderClaude(); }
   // 返信にも既読を付ける
