@@ -826,7 +826,13 @@ function renderClaude() {
   // 親id-○ の形の子タスクは、親のカードの中に入れる（一覧に独立して出さない）
   var ids = tasks.map(function (t) { return t[0]; });
   function parentOf(id) { var best = ""; ids.forEach(function (p) { if (p !== id && id.indexOf(p + "-") === 0 && p.length > best.length) best = p; }); return best; }
-  function waiting(id) { return needsAnswer("task:" + id, taskAnswer(id)) || data.ideas.some(function (n) { return n.tags.indexOf(id) >= 0 && needsAnswer(n.id, n); }); }
+  // 質問のあとに、そのタスクへ何か送ったら（指示でも返事でも）返事済みとして扱う
+  function repliedAfter(id, at) { return c.replies.some(function (r) { return r.task === id && r.ts > (at || 0); }); }
+  function waiting(id) {
+    var o = taskAnswer(id);
+    return (needsAnswer("task:" + id, o) && !repliedAfter(id, o.answerAt)) ||
+      data.ideas.some(function (n) { return n.tags.indexOf(id) >= 0 && needsAnswer(n.id, n) && !repliedAfter(id, n.answerAt); });
+  }
   // 送った指示・返事の状態: 送信済み → 既読。Claudeが返事を返したら出さない
   function sendState(id) {
     var rs = c.replies.filter(function (r) { return r.task === id; }).sort(function (a, b) { return a.ts - b.ts; });
