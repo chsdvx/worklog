@@ -357,15 +357,19 @@ function ideaCards(box, tag) {
   if (o.answer && claudeData().hidden && claudeData().hidden[tag] === o.answer) o = {};
   if (o.answer) {
     var a = el("div", "item post brief");
-    a.appendChild(el("div", "text", o.answer));
-    a.appendChild(el("div", "meta", (needsAnswer("task:" + tag, o) ? "● " : "") + "Claudeの返事"));
+    a.appendChild(el("div", "text", "Claudeからの返事（" + tagName(tag) + "）"));
+    a.appendChild(el("div", "meta", (needsAnswer("task:" + tag, o) ? "● 返事待ち　" : "") + "タップで開く"));
     a.addEventListener("click", function () { openView("answer", tag); });
     box.appendChild(a);
   }
-  data.ideas.filter(function (i) { return i.tags.indexOf(tag) >= 0 && i.status !== 3; }).forEach(function (i) { var card = ideaPost(i);
-    card.classList.add("brief");
-    card.querySelector(".text").textContent = i.text.trim().split("\n")[0];
-    box.appendChild(card); });
+  // 投稿の文面は出さない。タスクに整理されていないものの件数だけを1行で出す
+  var rest = data.ideas.filter(function (i) { return i.tags.indexOf(tag) >= 0 && i.status !== 3; });
+  if (!rest.length) return;
+  var card = el("div", "item post brief");
+  card.appendChild(el("div", "text", "未整理のアイデア " + rest.length + "件"));
+  card.appendChild(el("div", "meta", (rest.some(function (i) { return needsAnswer(i.id, i); }) ? "● 返事待ち　" : "") + "タップで一覧"));
+  card.addEventListener("click", function () { activeTag = tag; activeStatus = ""; showIdeas(true); renderIdeas(); window.scrollTo(0, 0); });
+  box.appendChild(card);
 }
 var drafts = {};
 try { drafts = JSON.parse(localStorage.getItem("worklog-drafts")) || {}; } catch (e) {}
@@ -609,6 +613,17 @@ function applyStates(rows) {
       if (n >= 0 && i.status !== 3 && (i.status || 0) !== n) { i.status = n; changed = true; }
       if (seen && i.seen !== seen) { i.seen = seen; changed = true; }
       if ((r[4] || r[6]) && takeAnswer(i, r)) changed = true;
+    });
+  });
+  // Claude がタスクに整理した割当: [assign, 日時, タスクid, 本文の頭]。本人が選び直したものは上書きしない
+  rows.forEach(function (r) {
+    if (r[0] !== "assign" || !r[2]) return;
+    data.ideas.forEach(function (i) {
+      if (fmt(i.ts) !== norm(r[1]) || i.autoTo || (r[3] && i.text.indexOf(r[3]) !== 0)) return;
+      var own = i.tags.filter(function (x) { return /-|^general$/.test(x) && !/(^|-)general$/.test(x); });
+      i.autoTo = r[2];
+      if (!own.length) i.tags = assignTag(i.tags, r[2]);
+      changed = true;
     });
   });
   var ta = taskAnswers(), taskChanged = false, live = {};
