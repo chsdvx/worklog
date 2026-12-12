@@ -235,9 +235,11 @@ document.getElementById("ideaBtn").addEventListener("click", function () {
   document.getElementById("ideaText").value = "";
   save(); renderIdeas();
 });
+// タスクに移ったアイデアはアイデア側に出さない（進捗側と二重になるため）
+function moved(i) { var ids = assignable().map(function (t) { return t[0]; }); return i.tags.some(function (t) { return ids.indexOf(t) >= 0; }); }
 function allTags() {
   var s = [];
-  data.ideas.forEach(function (i) {
+  data.ideas.filter(function (i) { return !moved(i); }).forEach(function (i) {
     i.tags.forEach(function (t) { if (s.indexOf(t) < 0) s.push(t); });
   });
   return s;
@@ -416,7 +418,7 @@ function renderIdeas() {
   tagSel.value = activeTag;
   opt(stSel, "", "状況：すべて");
   STATUS.forEach(function (s, n) {
-    opt(stSel, String(n), s + " " + data.ideas.filter(function (i) { return (i.status || 0) === n; }).length);
+    opt(stSel, String(n), s + " " + data.ideas.filter(function (i) { return !moved(i) && (i.status || 0) === n; }).length);
   });
   stSel.value = activeStatus === "" ? "" : String(activeStatus);
   [tagSel, stSel].forEach(function (s) { s.style.cssText = "flex:1;min-width:0;padding:8px;font-size:14px;border:1px solid #000;background:#fff;color:#000"; f.appendChild(s); });
@@ -424,7 +426,7 @@ function renderIdeas() {
   stSel.addEventListener("change", function () { activeStatus = stSel.value === "" ? "" : +stSel.value; renderIdeas(); });  var list = document.getElementById("ideaList");
   list.innerHTML = "";
   data.ideas.filter(function (i) {
-    return (!activeTag || i.tags.indexOf(activeTag) >= 0) && (activeStatus === "" || (i.status || 0) === activeStatus);
+    return !moved(i) && (!activeTag || i.tags.indexOf(activeTag) >= 0) && (activeStatus === "" || (i.status || 0) === activeStatus);
   }).forEach(function (i) { list.appendChild(ideaPost(i)); });
   renderDetail();
 }
