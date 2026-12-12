@@ -42,6 +42,7 @@
   .info { flex: 1; min-width: 0; }
   .info .text { font-size: 13px; font-weight: bold; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .info .meta { font-size: 11px; margin: 0; }
+  .info .now { font-size: 12px; line-height: 1.4; color: #333; margin: 2px 0 4px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .thumb { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: #eee; border: 1px solid #000; }
   div.thumb { display: flex; align-items: center; justify-content: center; color: #555; font-size: 12px; }
   .pri { display: flex; gap: 6px; align-items: center; }
@@ -842,7 +843,8 @@ function renderClaude() {
     addThumb(side, id, CATEGORIES[cat]);
     var title = el("div", "text", t[1]);
     var meta = el("div", "meta", "■■■■■".slice(0, stage) + "□□□□□".slice(0, 5 - stage) + "　" + Math.round(+t[4] / 10000).toLocaleString() + "万トークン" + (mine.length ? "　返信" + mine.length : "") + (notes.length ? "　メモ" + notes.length : "") + (needsAnswer("task:" + id, taskAnswer(id)) || notes.some(function (n) { return needsAnswer(n.id, n); }) ? "　● 返事待ち" : ""));
-    [side, title, meta].forEach(function (x) {
+    var now = el("div", "now", t[3] || "");
+    [side, title, now, meta].forEach(function (x) {
       x.addEventListener("click", function () { openView("task", id); });
     });
 
@@ -851,7 +853,7 @@ function renderClaude() {
     range.value = pri(t);
     range.addEventListener("change", function () { c.priority[id] = +range.value; save(); range.blur(); renderClaude(); });
     bar.appendChild(el("div", "meta", "優先度")); bar.appendChild(range);
-    info.appendChild(title); info.appendChild(meta); info.appendChild(bar);
+    info.appendChild(title); if (t[3]) info.appendChild(now); info.appendChild(meta); info.appendChild(bar);
     task.appendChild(side); task.appendChild(info);
     item.appendChild(task);
 
