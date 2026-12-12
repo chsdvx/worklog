@@ -805,6 +805,9 @@ function runRow() {
       .then(function () { b.disabled = false; });
   });
   row.style.alignItems = "center";
+  // 長い結果文でボタンが押しつぶされないように、ボタンは縮めず、文は2行まで
+  b.style.cssText = "flex:none;white-space:nowrap";
+  st.style.cssText = "flex:1;min-width:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-all";
   row.appendChild(b); row.appendChild(st);
   return row;
 }
