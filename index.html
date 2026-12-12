@@ -42,6 +42,9 @@
   .info { flex: 1; min-width: 0; }
   .info .text { font-size: 13px; font-weight: bold; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .info .meta { font-size: 11px; margin: 0; }
+  .pri .cmd { margin-left: auto; padding: 4px 10px; font-size: 12px; }
+  .cmdrow { display: none; margin-top: 6px; gap: 6px; }
+  .cmdrow input { flex: 1; min-width: 0; font-size: 16px; padding: 6px; }
   .info .now { font-size: 12px; line-height: 1.4; color: #333; margin: 2px 0 4px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .thumb { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: #eee; border: 1px solid #000; }
   div.thumb { display: flex; align-items: center; justify-content: center; color: #555; font-size: 12px; }
@@ -795,6 +798,7 @@ function runRow() {
   row.appendChild(b); row.appendChild(st);
   return row;
 }
+var openCmd = "";
 function renderClaude() {
   var box = document.getElementById("claudeBox"), tasks = cachedTasks(), c = claudeData();
   box.textContent = "";
@@ -853,7 +857,22 @@ function renderClaude() {
     range.value = pri(t);
     range.addEventListener("change", function () { c.priority[id] = +range.value; save(); range.blur(); renderClaude(); });
     bar.appendChild(el("div", "meta", "優先度")); bar.appendChild(range);
-    info.appendChild(title); if (t[3]) info.appendChild(now); info.appendChild(meta); info.appendChild(bar);
+    // 忘れていたタスクにも、ホームから直接指示できる（詳細の返信欄と同じ返信として送る）
+    var cmd = el("button", "cmd", "✎ 指示");
+    bar.appendChild(cmd);
+    var cmdRow = el("div", "row cmdrow"), cmdIn = document.createElement("input"), cmdSend = el("button", null, "送る");
+    cmdIn.type = "text"; cmdIn.placeholder = "このタスクへの指示"; onEnter(cmdIn, cmdSend);
+    keepDraft(cmdIn, "c:" + id);
+    cmdRow.appendChild(cmdIn); cmdRow.appendChild(cmdSend);
+    cmdRow.style.display = openCmd === id ? "flex" : "none";
+    cmd.addEventListener("click", function () { openCmd = openCmd === id ? "" : id; cmdRow.style.display = openCmd === id ? "flex" : "none"; if (openCmd === id) cmdIn.focus(); });
+    cmdSend.addEventListener("click", function () {
+      var v = cmdIn.value.trim(); if (!v) return;
+      delete drafts["c:" + id]; saveDrafts(); openCmd = "";
+      c.replies.push({ id: uid(), idea: "task:" + id, kind: "answer", task: id, text: "返事（" + t[1].slice(0, 20).replace(/[\r\n）]/g, " ") + "）：" + v, ts: Date.now() });
+      save(); renderClaude();
+    });
+    info.appendChild(title); if (t[3]) info.appendChild(now); info.appendChild(meta); info.appendChild(bar); info.appendChild(cmdRow);
     task.appendChild(side); task.appendChild(info);
     item.appendChild(task);
 
